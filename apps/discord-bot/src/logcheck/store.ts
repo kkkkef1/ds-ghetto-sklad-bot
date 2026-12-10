@@ -31,7 +31,7 @@ interface StoreData {
 }
 
 /** Итоги суток по фракции: игроки по ПВП-мероприятиям (уникальные), число вывезенных хаммеров (ВЗХ) и участники захвата черного рынка. */
-export type DayStats = Record<string, { name: string; events: Record<string, number>; hummers?: number; market?: number; incomplete?: boolean }>;
+export type DayStats = Record<string, { name: string; events: Record<string, number>; hummers?: number; market?: number; incomplete?: boolean; vzh?: boolean }>;
 
 export const DEFAULT_START_MINUTE = 10;
 
@@ -155,12 +155,15 @@ export const getHistory = (): Readonly<Record<string, DayStats>> => data.history
 export const hasDayStats = (dateKey: string): boolean => dateKey in data.history;
 
 /** Запоминает итоги суток по прочитанным фракциям (фракции с ошибкой не трогаем). Повторная проверка суток обновляет данные. */
-export function recordDayStats(dateKey: string, factions: { code: string; name: string; error?: string; incomplete: boolean; hummers: number; market: Set<string>; pvp: Map<string, Set<string>> }[]): void {
+export function recordDayStats(dateKey: string, factions: { code: string; name: string; error?: string; incomplete: boolean; hummers: number; market: Set<string>; pvp: Map<string, Set<string>> }[], vzh: "yes" | "no" | "unknown"): void {
   const day: DayStats = { ...(data.history[dateKey] ?? {}) };
   let any = false;
   for (const f of factions) {
     if (f.error) continue;
+    // Если на этот раз проверить ВЗХ не удалось, прежнюю отметку не теряем.
+    const hadVzh = vzh === "yes" || (vzh === "unknown" && day[f.code]?.vzh === true);
     day[f.code] = {
+      ...(hadVzh ? { vzh: true } : {}),
       name: f.name,
       events: Object.fromEntries([...f.pvp.entries()].map(([event, ids]) => [event, ids.size])),
       ...(f.hummers ? { hummers: f.hummers } : {}),

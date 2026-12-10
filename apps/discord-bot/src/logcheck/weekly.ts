@@ -102,9 +102,11 @@ function aggregate(start: string, history: Readonly<Record<string, DayStats>>, f
       agg.totals.wars.set(f.code, (agg.totals.wars.get(f.code) ?? 0) + sum);
     }
 
-    // ВЗХ и черный рынок: день проведения — когда хотя бы одна фракция дала число > 0.
+    // Черный рынок: день проведения — когда хотя бы одна фракция дала число > 0. ВЗХ — ещё и когда он был,
+    // но все хаммеры забрали другие (отметка vzh).
     for (const [kind, field] of [["hummers", "hummers"], ["market", "market"]] as const) {
-      if (!factions.some((f) => (day[f.code]?.[field] ?? 0) > 0)) continue;
+      const held = factions.some((f) => (day[f.code]?.[field] ?? 0) > 0 || (kind === "hummers" && day[f.code]?.vzh));
+      if (!held) continue;
       agg.events[kind]++;
       for (const f of factions) agg.totals[kind].set(f.code, (agg.totals[kind].get(f.code) ?? 0) + (day[f.code]?.[field] ?? 0));
     }

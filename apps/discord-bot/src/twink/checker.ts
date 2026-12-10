@@ -191,7 +191,7 @@ export function startRun(client: Client, opts: StartOptions): { ok: true } | { o
   if (!ownerId()) return { ok: false, reason: "Не задан WH_OWNER_ID в .env — боту некуда присылать запрос кода входа." };
   if (!getSettings().channelId) return { ok: false, reason: "Не задан канал для результатов (/twink channel)." };
   const factions = opts.onlyFactions?.length ? KNOWN_FACTIONS.filter((f) => opts.onlyFactions!.includes(f.code)) : getFactions();
-  if (!factions.length) return { ok: false, reason: "Не выбрано ни одной фракции (/sklad faction add)." };
+  if (!factions.length) return { ok: false, reason: "Не выбрано ни одной фракции (/factions)." };
   const noLink = factions.filter((f) => !linkFor(f.code));
   if (noLink.length) return { ok: false, reason: `Нет ссылки на список участников для: ${noLink.map((f) => f.name).join(", ")} (/twink link).` };
 

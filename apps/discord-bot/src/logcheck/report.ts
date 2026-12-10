@@ -23,6 +23,9 @@ export interface Finding {
   time: number;
 }
 
+/** Был ли ВЗХ за сутки: yes — были строки о хаммерах (у наших фракций или в общем логе), unknown — проверить не удалось. */
+export type VzhStatus = "yes" | "no" | "unknown";
+
 export interface FactionResult {
   /** Код фракции на сайте (F_GANG_BLOODS…): по нему копится история для недельной сводки. */
   code: string;
@@ -71,17 +74,19 @@ export const HUMMER_TITLE = "ВЗХ — вывезено хаммеров";
 /** Блок захвата черного рынка (раз в сутки): сколько игроков участвовало по фракциям. */
 export const MARKET_TITLE = "Захват черного рынка — участвовало";
 
-function pvpSections(results: FactionResult[]): string[] {
+function pvpSections(results: FactionResult[], vzh: VzhStatus): string[] {
   const header = (event?: string) => `**Участие в ПВП-мероприятиях${event ? ` (${event})` : ""}:**`;
   const events = [...new Set(results.flatMap((r) => [...r.pvp.keys()]))].sort((a, b) => a.localeCompare(b, "ru"));
-  const hasHummers = results.some((r) => !r.error && r.hummers > 0);
+  const hasHummers = vzh === "yes" || results.some((r) => !r.error && r.hummers > 0);
+  const vzhUnknown = !hasHummers && vzh === "unknown";
+  const unknownLine = "> ⚠️ не удалось проверить, был ли ВЗХ";
   const hasMarket = results.some((r) => !r.error && r.market.size > 0);
   const width = Math.max(...results.map((r) => r.name.length)) + 8;
   const sections: string[] = [];
   // «ПВП за сутки не было» относится к войнам и ВЗХ; захват черного рынка идёт отдельным блоком ниже.
   if (!events.length && !hasHummers) {
     const failed = results.filter((r) => r.error).map((r) => r.name);
-    const lines = ["> ПВП за сутки не было"];
+    const lines = vzhUnknown ? ["> ПВП-войн за сутки не было", unknownLine] : ["> ПВП за сутки не было"];
     if (failed.length) lines.push(`> ⚠️ нет данных: ${failed.join(", ")}`);
     sections.push([header(), ...lines].join("\n"));
   }
@@ -103,6 +108,7 @@ function pvpSections(results: FactionResult[]): string[] {
     });
     sections.push([`**${HUMMER_TITLE}:**`, ...lines].join("\n"));
   }
+  if (vzhUnknown && events.length) sections.push([`**${HUMMER_TITLE}:**`, unknownLine].join("\n"));
   // Захват черного рынка: уникальные участники по фракциям.
   if (hasMarket) {
     const lines = results.map((r) => {
@@ -149,10 +155,10 @@ function attentionBlocks(r: FactionResult): string[] {
 }
 
 /** Сообщения сводки за сутки dateKey («2026-11-20»), каждое не длиннее лимита Discord. */
-export function buildSummary(dateKey: string, results: FactionResult[]): string[] {
+export function buildSummary(dateKey: string, results: FactionResult[], vzh: VzhStatus = "no"): string[] {
   const parts: { text: string; sep: string }[] = [];
   parts.push({ text: `**Сводка за ${formatDateKey(dateKey)} с 00:00 по 23:59**`, sep: "" });
-  for (const section of pvpSections(results)) parts.push({ text: section, sep: "\n\n" });
+  for (const section of pvpSections(results, vzh)) parts.push({ text: section, sep: "\n\n" });
 
   const attention = results.flatMap(attentionBlocks);
   parts.push({ text: `**Действия требующие внимания:**`, sep: "\n\n" });

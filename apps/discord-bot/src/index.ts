@@ -20,6 +20,7 @@ import * as remind from "./commands/remind.js";
 import * as help from "./commands/help.js";
 import * as sklad from "./commands/sklad.js";
 import * as twink from "./commands/twink.js";
+import * as factions from "./commands/factions.js";
 import { initTwink } from "./twink/scheduler.js";
 import { initWarehouse } from "./warehouse/scheduler.js";
 import { initLogCheck } from "./logcheck/scheduler.js";
@@ -47,6 +48,7 @@ const commands = new Map<string, Command>([
   [help.data.name, help],
   [sklad.data.name, sklad],
   [twink.data.name, twink],
+  [factions.data.name, factions],
 ]);
 
 const client = new Client({

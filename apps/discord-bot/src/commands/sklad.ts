@@ -27,7 +27,6 @@ import { ownerId, postToChannel } from "../warehouse/scheduler.js";
 import {
   KNOWN_FACTIONS,
   addExclusion,
-  addFaction,
   addRule,
   findRule,
   getExclusions,
@@ -36,7 +35,6 @@ import {
   getSettings,
   markCheckedUntil,
   removeExclusion,
-  removeFaction,
   removeRule,
   resetRules,
   setChannel,
@@ -130,23 +128,6 @@ export const data = new SlashCommandBuilder()
       .setDescription("Проверка перезарядки наборов: повторный набор раньше срока")
       .addBooleanOption((o) => o.setName("check").setDescription("Включить/выключить проверку"))
       .addIntegerOption((o) => o.setName("violations").setDescription("Сколько нарушений считать подозрительным").setMinValue(1).setMaxValue(50))
-  )
-  .addSubcommandGroup((g) =>
-    g
-      .setName("faction")
-      .setDescription("Какие фракции проверять")
-      .addSubcommand((sc) =>
-        sc
-          .setName("add")
-          .setDescription("Добавить фракцию")
-          .addStringOption((o) => o.setName("faction").setDescription("Фракция").setRequired(true).addChoices(...factionChoices))
-      )
-      .addSubcommand((sc) =>
-        sc
-          .setName("remove")
-          .setDescription("Убрать фракцию")
-          .addStringOption((o) => o.setName("faction").setDescription("Фракция").setRequired(true).addChoices(...factionChoices))
-      )
   )
   .addSubcommandGroup((g) =>
     g
@@ -345,16 +326,6 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     return;
   }
 
-  if (group === "faction") {
-    const code = interaction.options.getString("faction", true);
-    const known = KNOWN_FACTIONS.find((f) => f.code === code);
-    if (!known) return void (await reply("Неизвестная фракция."));
-    if (sub === "add") {
-      return void (await reply(addFaction(code) ? `Фракция «${known.name}» добавлена в проверку.` : `«${known.name}» уже проверяется.`));
-    }
-    return void (await reply(removeFaction(code) ? `Фракция «${known.name}» больше не проверяется.` : `«${known.name}» не была в списке.`));
-  }
-
   if (group === "rule") {
     if (sub === "list") {
       return void (await reply(["**Пороги за период:**", ...getRules().map(describeRule)].join("\n").slice(0, 1990)));
@@ -430,7 +401,7 @@ function renderStatus(): string {
     `**Автопроверка:** ${s.enabled ? "включена" : "выключена (/sklad enable — включить)"}`,
     `**Проверено до:** ${s.lastCheckedUntilMs ? `${formatDateTime(s.lastCheckedUntilMs)} МСК` : "нет данных (/sklad force проверит с начала последнего периода)"}`,
     `**Канал отчётов:** ${s.channelId ? `<#${s.channelId}>` : "не задан (/sklad channel) — без него автопроверка не запускается"}`,
-    `**Фракции:** ${getFactions().map((f) => f.name).join(", ") || "нет"}`,
+    `**Фракции:** ${getFactions().map((f) => f.name).join(", ") || "нет"} (менять: /factions)`,
     `**Возвраты вычитаются:** ${s.netReturns ? "да" : "нет"}`,
     `**Вид отчёта:** ${s.detailedReport ? "подробный" : "короткий (/sklad detail — переключить)"}`,
     `**Перезарядка наборов:** ${s.kitCooldownCheck ? `проверка включена, порог ${s.kitCooldownViolations}` : "проверка выключена"}`,

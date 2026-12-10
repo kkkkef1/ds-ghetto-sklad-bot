@@ -12,7 +12,10 @@ import { siteDateBefore } from "./periods.js";
 export interface WindowFetchParams {
   baseUrl: string;
   serverId: string;
+  /** Код фракции; пустая строка — все фракции (общий лог). */
   faction: string;
+  /** Фильтр «Действие» (подстрока текста). */
+  text?: string;
   startMs: number;
   endMs: number;
   /** Защита от бесконечного листания. 3000 строк × 60 страниц — это уже несколько суток. */
@@ -46,7 +49,7 @@ export async function fetchWindowRows(page: Page, p: WindowFetchParams): Promise
   // Дата «от» задаётся ВСЕГДА в формате сайта «дд.мм.гггг» (без неё сайт отдаст логи за все годы).
   // Дата «до» не ставится: без неё сайт отдаёт всё до момента запроса.
   const dateFrom = siteDateBefore(p.startMs);
-  const search = () => searchFactionLogs(page, { serverId: p.serverId, faction: p.faction, dateFrom });
+  const search = () => searchFactionLogs(page, { serverId: p.serverId, faction: p.faction, dateFrom, text: p.text });
 
   let first: SearchResult = await search();
   const dateInput = first.rows.length === 0 ? await describeDateInput(page) : undefined;

@@ -3,7 +3,7 @@
 // Настройки и ручное управление автопроверкой твинков. Доступ — как у /sklad:
 // создатель и модераторы, только на главном сервере. Канал результатов можно указать
 // на любом сервере, где есть бот (по ID/ссылке). Список проверяемых фракций общий со
-// складом (/sklad faction add|remove).
+// складом (/factions).
 
 import {
   ActionRowBuilder,
@@ -327,7 +327,7 @@ async function handleForce(interaction: ChatInputCommandInteraction): Promise<vo
 
   const only = interaction.options.getString("faction");
   const factions = only ? KNOWN_FACTIONS.filter((f) => f.code === only) : getFactions();
-  if (!factions.length) return void (await fail("Не выбрано ни одной фракции (/sklad faction add)."));
+  if (!factions.length) return void (await fail("Не выбрано ни одной фракции (/factions)."));
   const noLink = factions.filter((f) => !linkFor(f.code));
   if (noLink.length) return void (await fail(`Нет ссылки на список участников для: ${noLink.map((f) => f.name).join(", ")} (/twink link).`));
   const lock = siteLockInfo();

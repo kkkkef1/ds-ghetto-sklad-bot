@@ -47,7 +47,7 @@
 | `link` | Ссылка на список участников фракции; `reset:true` — по умолчанию |
 | `map list/add/remove` | Свои фракции: категория и код |
 
-Список проверяемых фракций **общий со складом**: `/sklad faction add|remove` (сейчас Bloods, The Families,
+Список проверяемых фракций **общий со складом**: `/factions` (сейчас Bloods, The Families,
 Marabunta). Ссылки по умолчанию лежат в `store.ts` (`DEFAULT_LINKS`) для всех пяти банд; у других фракций
 сначала задайте `/twink link`.
 

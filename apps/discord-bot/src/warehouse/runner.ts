@@ -74,12 +74,12 @@ async function runCheckLocked(period: Period, io: OperatorIO, opts: { onlyFactio
   const unknownItems = new Map<string, UnknownItem>();
 
   try {
-    if (!settings.factions.length) throw new Error("Не выбрано ни одной фракции (/sklad faction add).");
+    if (!settings.factions.length) throw new Error("Не выбрано ни одной фракции (/factions).");
     const cfg = loadSiteConfig();
     session = await SiteSession.open(cfg, io);
 
     const factions = opts.onlyFactions?.length ? settings.factions.filter((f) => opts.onlyFactions!.includes(f.code)) : settings.factions;
-    if (!factions.length) throw new Error("Выбранная фракция не входит в список проверяемых (/sklad faction add).");
+    if (!factions.length) throw new Error("Выбранная фракция не входит в список проверяемых (/factions).");
     for (const faction of factions) {
       const outcome: FactionOutcome = { factionName: faction.name, suspects: [], rowsRead: 0, actions: 0, unparsed: 0, unparsedSamples: [], pages: 0, incomplete: false };
       outcomes.push(outcome);

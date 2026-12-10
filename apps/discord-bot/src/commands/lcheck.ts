@@ -3,7 +3,7 @@
 // Раз в сутки (по умолчанию в 00:10 МСК) бот читает логи действующих фракций за вчера и присылает сводку:
 // участие в ПВП-мероприятиях и действия, где в причине повышения/увольнения/отдела есть оскорбления.
 // Доступ — как у /sklad: создатель и модераторы, только на главном сервере.
-// Фракции общие со складом и твинками (/sklad faction add|remove).
+// Фракции общие со складом и твинками (/factions).
 
 import {
   ChannelType,
@@ -311,7 +311,7 @@ async function handleWeek(interaction: ChatInputCommandInteraction): Promise<voi
   if (addDaysToKey(weekStart, 6) >= today) return void (await fail("Эта неделя ещё не закончилась: сводку можно собрать только за прошедшие недели (до последнего воскресенья)."));
 
   const weekly = buildWeeklyFor(weekStart);
-  if (!weekly) return void (await fail("Не выбрано ни одной фракции (/sklad faction add)."));
+  if (!weekly) return void (await fail("Не выбрано ни одной фракции (/factions)."));
   const post = interaction.options.getBoolean("post") ?? false;
 
   if (!post) {

@@ -58,7 +58,7 @@ export async function runDay(client: Client, dateKey: string, io: ClientIO, opts
   console.log(`[logcheck] Запускаю проверку суток ${dateKey}.`);
   const result = await runLogCheck(windowForDate(dateKey), io, { onlyFactions: opts.onlyFactions });
   // Итоги ПВП за сутки запоминаем (только счётчики) для недельной сводки; сами логи нигде не хранятся.
-  recordDayStats(dateKey, result.results);
+  recordDayStats(dateKey, result.results, result.vzh);
   console.log(`[logcheck] Сутки ${dateKey} прочитаны: ${summarize(result).replace(/\n/g, " | ")}`);
 
   // Все фракции дали ошибку (например, сайт ничего не вернул): не закрываем сутки, расписание повторит попытку.
@@ -132,7 +132,7 @@ export function buildWeeklyFor(weekStart: string): WeeklyResult | null {
 /** Отправляет недельную сводку в канал и засчитывает неделю. Вызывается расписанием и /lcheck week post:true. */
 export async function runWeek(client: Client, weekStart: string): Promise<WeeklyResult> {
   const weekly = buildWeeklyFor(weekStart);
-  if (!weekly) throw new Error("не выбрано ни одной фракции (/sklad faction add)");
+  if (!weekly) throw new Error("не выбрано ни одной фракции (/factions)");
   const delivered = await postSummary(client, `week:${weekStart}`, weekly.messages);
   if (!delivered) throw new Error("канал сводки недоступен (/lcheck channel)");
   markWeekDone(weekStart);

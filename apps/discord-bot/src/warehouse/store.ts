@@ -294,19 +294,18 @@ export function setKitCooldown(check: boolean | undefined, violations: number | 
 
 // ---- фракции ----
 
-export function addFaction(code: string): FactionSetting | null {
-  const known = KNOWN_FACTIONS.find((f) => f.code === code);
-  if (!known || data.factions.some((f) => f.code === code)) return null;
-  const entry = { code: known.code, name: known.name };
-  data.factions.push(entry);
-  persist();
-  return entry;
-}
+/** Банды, из которых выбираются действующие (в этом порядке идут кнопки и отчёты). */
+export const GANG_CODES = ["F_GANG_BLOODS", "F_GANG_BALLAS", "F_GANG_GROVE", "F_GANG_VAGOS", "F_GANG_MARABUNTA"];
+export const ACTIVE_FACTIONS_COUNT = 3;
 
-export function removeFaction(code: string): boolean {
-  const before = data.factions.length;
-  data.factions = data.factions.filter((f) => f.code !== code);
-  if (data.factions.length === before) return false;
+/** Заменяет список действующих фракций целиком. false — нужно ровно три разные банды. */
+export function setFactions(codes: string[]): boolean {
+  const picked = GANG_CODES.filter((code) => codes.includes(code));
+  if (picked.length !== ACTIVE_FACTIONS_COUNT) return false;
+  data.factions = picked.map((code) => {
+    const f = KNOWN_FACTIONS.find((k) => k.code === code)!;
+    return { code: f.code, name: f.name };
+  });
   persist();
   return true;
 }

@@ -34,9 +34,10 @@ export const HELP_ENTRIES: HelpEntry[] = [
   // --- модераторы и создатель ---
   { level: "mod", command: "/mp settings | setup | add | edit | skip | move | remove", text: "МП: расписание, каналы, роли админов и старшего, пропуск и перенос на дату, удаление (спросит подтверждение)" },
   { level: "mod", command: "/capt settings | server | source | counter", text: "учёт каптов: источник, получатели, правка счётчика (сброс спросит подтверждение)" },
+  { level: "mod", command: "/factions", text: "выбрать три действующие фракции кнопками (склад, твинки, сводка по логам), на любом сервере" },
   { level: "mod", command: "/announce", text: "опубликовать сообщение от бота в канал на любом сервере" },
   { level: "mod", command: "/stopsliv user:", text: "закрыть чужую сессию слива" },
-  { level: "mod", command: "/sklad …", text: "автопроверка склада (главный сервер): status, channel, enable | disable, force, run, date, schedule, returns, detail, cooldown, faction, rule, exclude" },
+  { level: "mod", command: "/sklad …", text: "автопроверка склада (главный сервер): status, channel, enable | disable, force, run, date, schedule, returns, detail, cooldown, rule, exclude" },
   { level: "mod", command: "/twink …", text: "автопроверка твинков (главный сервер): status, channel, enable | disable, schedule, force, stop, resume, delay, nick, options, link, map" },
   { level: "mod", command: "/lcheck …", text: "сводка по логам за сутки и за неделю (главный сервер): status, channel, time, enable | disable, weekly, run, week, words" },
 

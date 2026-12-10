@@ -12,7 +12,7 @@ import type { Page } from "playwright";
 export interface SearchParams {
   /** id сервера (Redwood = 17). */
   serverId: string;
-  /** Код фракции: F_GANG_BLOODS и т.п. */
+  /** Код фракции: F_GANG_BLOODS и т.п. Пустая строка — все фракции. */
   faction: string;
   /** Дата «от»/«до» в формате сайта дд.мм.гггг, например 13.11.2026 (только дни, без времени). */
   dateFrom?: string;
@@ -72,9 +72,16 @@ const SET_FILTERS_SCRIPT = `(p) => {
     return true;
   };
   var sel = function (id) { var el = document.getElementById(id); return el ? el.value : null; };
+  // «Все фракции»: берём пункт списка с пустым значением или с названием «Все…»; если такого нет, снимаем выбор.
+  var faction = p.faction;
+  var list = document.getElementById('faction_logs_faction');
+  if (!faction && list && list.options) {
+    var all = Array.prototype.filter.call(list.options, function (o) { return o.value === '' || /^\\s*(все|all)/i.test(o.textContent || ''); })[0];
+    if (all) faction = all.value;
+  }
   return {
     server: set('faction_logs_server_id', p.serverId) && sel('faction_logs_server_id') === p.serverId,
-    faction: set('faction_logs_faction', p.faction) && sel('faction_logs_faction') === p.faction,
+    faction: set('faction_logs_faction', faction) && (sel('faction_logs_faction') || '') === faction,
     char: set('faction_logs_char', p.char || ''),
     from: set('faction_logs_time_from', p.dateFrom || ''),
     to: set('faction_logs_time_to', p.dateTo || ''),

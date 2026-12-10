@@ -13,6 +13,7 @@ import * as remind from "./commands/remind.js";
 import * as help from "./commands/help.js";
 import * as sklad from "./commands/sklad.js";
 import * as twink from "./commands/twink.js";
+import * as factions from "./commands/factions.js";
 
 const commands = [
   startSession.data.toJSON(),
@@ -28,6 +29,7 @@ const commands = [
   help.data.toJSON(),
   sklad.data.toJSON(),
   twink.data.toJSON(),
+  factions.data.toJSON(),
 ];
 
 /**

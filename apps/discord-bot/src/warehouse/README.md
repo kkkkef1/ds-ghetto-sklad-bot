@@ -117,7 +117,7 @@
 | `/sklad schedule` | Расписание: `times:0 6 12 18` или `times:02:00 14:30` (МСК); без параметров — показать; `reset:true` — вернуть по умолчанию |
 | `/sklad date` | Проверка за дату: `date:12.11.2026 from:18:00 to:00:00` (+ `end_date`, `faction`, `post`). Результат виден только вам, если не `post:true`; точку «проверено до» не трогает |
 | `/sklad force` | Принудительная проверка с момента последней проверки до сейчас; `post:false` — показать только вам и не засчитывать |
-| `/sklad faction add / remove` | Какие фракции проверять (сейчас Bloods, The Families, Marabunta) |
+| `/factions` | Какие фракции проверять (сейчас Bloods, The Families, Marabunta) |
 | `/sklad rule list / set / add / remove / reset` | Пороги: `limit` (склад + наборы), всплеск; свои правила для конкретного предмета или набора |
 | `/sklad exclude add / remove / list` | Исключения по ID персонажа |
 | `/sklad detail` | Вид отчёта: коротко (по умолчанию) или подробно |

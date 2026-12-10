@@ -15,7 +15,7 @@ import { LoginError, SiteSession } from "../warehouse/siteSession.js";
 import { withSiteLock } from "../warehouse/siteLock.js";
 import { getFactions, getSettings as getWarehouseSettings } from "../warehouse/store.js";
 import { parseRow } from "./parse.js";
-import { buildSummary, shortFactionName, type FactionResult, type Finding } from "./report.js";
+import { buildSummary, shortFactionName, type FactionResult, type Finding, type VzhStatus } from "./report.js";
 import { getWords } from "./store.js";
 import { WordMatcher } from "./words.js";
 
@@ -34,6 +34,8 @@ export function windowForDate(dateKey: string): DayWindow {
 export interface LogCheckResult {
   day: DayWindow;
   results: FactionResult[];
+  /** Был ли ВЗХ за сутки (даже если наши фракции не вывезли ни одного хаммера). */
+  vzh: VzhStatus;
   /** Сообщения сводки, готовые к отправке в канал. */
   messages: string[];
   /** false, если хотя бы одну фракцию не удалось прочитать. */
@@ -43,7 +45,7 @@ export interface LogCheckResult {
 }
 
 /** Номер сборки модуля: видно в /lcheck status, какой код запущен. */
-export const LC_BUILD_ID = "2026-11-24.r4";
+export const LC_BUILD_ID = "2026-12-10.r5";
 
 let running = false;
 export const isLogCheckRunning = (): boolean => running;
@@ -64,11 +66,12 @@ async function runLocked(day: DayWindow, io: OperatorIO, opts: { onlyFactions?: 
   const notices: string[] = [];
   const matcher = new WordMatcher(getWords());
   let session: SiteSession | null = null;
+  let vzh: VzhStatus = "no";
 
   try {
-    if (!warehouse.factions.length) throw new Error("Не выбрано ни одной фракции (/sklad faction add).");
+    if (!warehouse.factions.length) throw new Error("Не выбрано ни одной фракции (/factions).");
     const factions = opts.onlyFactions?.length ? getFactions().filter((f) => opts.onlyFactions!.includes(f.code)) : getFactions();
-    if (!factions.length) throw new Error("Выбранная фракция не входит в список проверяемых (/sklad faction add).");
+    if (!factions.length) throw new Error("Выбранная фракция не входит в список проверяемых (/factions).");
 
     const cfg = loadSiteConfig();
     session = await SiteSession.open(cfg, io);
@@ -136,11 +139,34 @@ async function runLocked(day: DayWindow, io: OperatorIO, opts: { onlyFactions?: 
         console.error(`[logcheck] Фракция «${faction.name}»:`, err);
       }
     }
+
+    if (results.some((r) => !r.error && r.hummers > 0)) vzh = "yes";
+    else {
+      // У наших фракций по нулям: ВЗХ могла забрать мафия. Один поиск по общему логу всех фракций.
+      try {
+        const page = await session.ensureLogsPage();
+        const fetched = await fetchWindowRows(page, {
+          baseUrl: cfg.baseUrl,
+          serverId: warehouse.siteServerId,
+          faction: "",
+          text: "вывозит хаммер",
+          startMs: day.startMs,
+          endMs: day.endMs,
+          maxPages: 20,
+        });
+        if (fetched.rows.some((row) => parseRow(row).hummer)) vzh = "yes";
+        else if (!fetched.complete) vzh = "unknown";
+      } catch (err) {
+        vzh = "unknown";
+        notices.push(`Не удалось проверить по общему логу, был ли ВЗХ: ${err instanceof Error ? err.message : String(err)}`);
+        console.error("[logcheck] Поиск ВЗХ по общему логу:", err);
+      }
+    }
   } finally {
     await session?.close();
   }
 
-  return { day, results, messages: buildSummary(day.dateKey, results), notices, ok: results.every((r) => !r.error) };
+  return { day, results, vzh, messages: buildSummary(day.dateKey, results, vzh), notices, ok: results.every((r) => !r.error) && vzh !== "unknown" };
 }
 
 /** Короткая сводка для личного сообщения владельцу и /lcheck status. */
@@ -154,5 +180,6 @@ export function summarize(r: LogCheckResult): string {
       lines.push(`• ${f.name}: строк ${f.rowsRead} (страниц ${f.pages}), нарушений ${f.findings.length}, ${pvp}${hummers}${f.incomplete ? " — данные неполные" : ""}`);
     }
   }
+  lines.push(`ВЗХ: ${r.vzh === "yes" ? "был" : r.vzh === "no" ? "не было" : "проверить не удалось"}`);
   return lines.join("\n");
 }
