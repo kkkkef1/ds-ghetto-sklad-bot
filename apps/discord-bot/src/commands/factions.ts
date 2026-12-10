@@ -1,7 +1,7 @@
 // ===================== /factions — ДЕЙСТВУЮЩИЕ ФРАКЦИИ =====================
 //
 // Одна настройка на всё: склад, твинки и сводка по логам. Панель с пятью кнопками-бандами,
-// выбранные подсвечены зелёным; сохраняется только ровно три. Работает на любом сервере с ботом.
+// выбранные подсвечены зелёным; можно выбрать от 0 до трёх. Работает на любом сервере с ботом.
 // Доступ: создатель и модераторы.
 
 import {
@@ -14,19 +14,19 @@ import {
 } from "discord.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
 import { shortFactionName } from "../logcheck/report.js";
-import { ACTIVE_FACTIONS_COUNT, GANG_CODES, getFactions, setFactions } from "../warehouse/store.js";
+import { MAX_ACTIVE_FACTIONS, GANG_CODES, getFactions, setFactions } from "../warehouse/store.js";
 
 const IDLE_MS = 120_000;
 
 export const data = new SlashCommandBuilder()
   .setName("factions")
-  .setDescription("Выбрать три действующие фракции (склад, твинки, сводка по логам)")
+  .setDescription("Выбрать действующие фракции, от 0 до 3 (склад, твинки, сводка по логам)")
   .setDMPermission(false);
 
 const names = (codes: Iterable<string>): string => [...codes].map((c) => shortFactionName(c, c)).join(", ") || "нет";
 
 function panel(id: string, selected: ReadonlySet<string>) {
-  const full = selected.size >= ACTIVE_FACTIONS_COUNT;
+  const full = selected.size >= MAX_ACTIVE_FACTIONS;
   const factions = new ActionRowBuilder<ButtonBuilder>().addComponents(
     GANG_CODES.map((code) => {
       const on = selected.has(code);
@@ -38,13 +38,14 @@ function panel(id: string, selected: ReadonlySet<string>) {
     })
   );
   const actions = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`${id}:save`).setLabel("Сохранить").setStyle(ButtonStyle.Primary).setDisabled(selected.size !== ACTIVE_FACTIONS_COUNT),
+    new ButtonBuilder().setCustomId(`${id}:save`).setLabel("Сохранить").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`${id}:cancel`).setLabel("Отмена").setStyle(ButtonStyle.Secondary)
   );
   return {
     content:
-      `**Действующие фракции** — выбрано ${selected.size} из ${ACTIVE_FACTIONS_COUNT}\n` +
-      (full ? "Чтобы заменить фракцию, сначала снимите одну из выбранных." : "Нажмите на фракцию, чтобы выбрать её."),
+      `**Действующие фракции** — выбрано ${selected.size} из ${MAX_ACTIVE_FACTIONS} (можно от 0 до ${MAX_ACTIVE_FACTIONS})\n` +
+      (full ? "Чтобы заменить фракцию, сначала снимите одну из выбранных." : "Нажмите на фракцию, чтобы выбрать её.") +
+      (selected.size === 0 ? "\n⚠️ Если сохранить без фракций, склад, твинки и сводка по логам проверять ничего не будут." : ""),
     components: [factions, actions],
   };
 }
@@ -83,14 +84,16 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       const saved = setFactions(ordered);
       await click.update({
         content: saved
-          ? `Сохранено: **${names(ordered)}**. Действует для склада, твинков и сводки по логам со следующей проверки.`
-          : `Нужно выбрать ровно ${ACTIVE_FACTIONS_COUNT} фракции.`,
+          ? ordered.length
+            ? `Сохранено: **${names(ordered)}**. Действует для склада, твинков и сводки по логам со следующей проверки.`
+            : "Сохранено: фракций нет. Склад, твинки и сводка по логам ничего не проверяют, пока не выбрана хотя бы одна (/factions)."
+          : `Можно выбрать не больше ${MAX_ACTIVE_FACTIONS} фракций.`,
         components: [],
       });
       return;
     }
     if (selected.has(code)) selected.delete(code);
-    else if (selected.size < ACTIVE_FACTIONS_COUNT) selected.add(code);
+    else if (selected.size < MAX_ACTIVE_FACTIONS) selected.add(code);
     await click.update(panel(id, selected));
   }
 }

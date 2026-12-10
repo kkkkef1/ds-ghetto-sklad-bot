@@ -296,12 +296,13 @@ export function setKitCooldown(check: boolean | undefined, violations: number | 
 
 /** Банды, из которых выбираются действующие (в этом порядке идут кнопки и отчёты). */
 export const GANG_CODES = ["F_GANG_BLOODS", "F_GANG_BALLAS", "F_GANG_GROVE", "F_GANG_VAGOS", "F_GANG_MARABUNTA"];
-export const ACTIVE_FACTIONS_COUNT = 3;
+/** Сколько действующих фракций можно выбрать максимум (допустимо от 0 до этого числа). */
+export const MAX_ACTIVE_FACTIONS = 3;
 
-/** Заменяет список действующих фракций целиком. false — нужно ровно три разные банды. */
+/** Заменяет список действующих фракций целиком. Допустимо от 0 до MAX_ACTIVE_FACTIONS разных банд; false — выбрано больше. */
 export function setFactions(codes: string[]): boolean {
   const picked = GANG_CODES.filter((code) => codes.includes(code));
-  if (picked.length !== ACTIVE_FACTIONS_COUNT) return false;
+  if (picked.length > MAX_ACTIVE_FACTIONS) return false;
   data.factions = picked.map((code) => {
     const f = KNOWN_FACTIONS.find((k) => k.code === code)!;
     return { code: f.code, name: f.name };
