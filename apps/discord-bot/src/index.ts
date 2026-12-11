@@ -24,6 +24,8 @@ import * as factions from "./commands/factions.js";
 import * as autosliv from "./commands/autosliv.js";
 import * as autoslivReset from "./commands/autoslivReset.js";
 import * as autoslivSwitch from "./commands/autoslivSwitch.js";
+import { handlePanelInteraction, isPanelInteraction, type PanelInteraction } from "./panel/core.js";
+import "./panel/sklad.js";
 import { initTwink } from "./twink/scheduler.js";
 import { initWarehouse } from "./warehouse/scheduler.js";
 import { initLogCheck } from "./logcheck/scheduler.js";
@@ -103,6 +105,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
         console.error("[discord-bot] Autocomplete failed:", err);
       }
     }
+    return;
+  }
+
+  // Панели настроек на кнопках (pn:…): кнопки, списки и окна ввода.
+  if (isPanelInteraction(interaction)) {
+    await handlePanelInteraction(interaction as PanelInteraction);
     return;
   }
 

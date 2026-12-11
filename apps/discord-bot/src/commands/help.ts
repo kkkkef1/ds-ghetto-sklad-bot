@@ -39,7 +39,8 @@ export const HELP_ENTRIES: HelpEntry[] = [
   { level: "mod", command: "/announce", text: "опубликовать сообщение от бота в канал на любом сервере" },
   { level: "mod", command: "/autoslivswitch on | off | status", text: "включить или выключить /autosliv (при выключенном новые запросы не принимаются, идущие доделываются)" },
   { level: "mod", command: "/stopsliv user:", text: "закрыть чужую сессию слива" },
-  { level: "mod", command: "/sklad …", text: "автопроверка склада (главный сервер): status, channel, enable | disable, force, run, date, schedule, returns, detail, cooldown, rule, exclude" },
+  { level: "mod", command: "/sklad panel", text: "панель настроек склада на кнопках: канал и расписание, фракции, пороги, исключения, подсчёт, ручные проверки (любой сервер)" },
+  { level: "mod", command: "/sklad …", text: "старые подкоманды склада (пока работают): status, channel, enable | disable, force, run, date, schedule, returns, detail, cooldown, rule, exclude" },
   { level: "mod", command: "/twink …", text: "автопроверка твинков (главный сервер): status, channel, enable | disable, schedule, force, stop, resume, delay, nick, options, link, map" },
   { level: "mod", command: "/lcheck …", text: "сводка по логам за сутки и за неделю (главный сервер): status, channel, time, enable | disable, weekly, run, week, words" },
 
