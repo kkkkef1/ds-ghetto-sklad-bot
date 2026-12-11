@@ -67,6 +67,8 @@ export interface AnalysisInput {
   selectedFaction: string;
   adminName: string;
   timeWindowMinutes: number;
+  /** Чем запущена проверка — печатается в шапке отчёта. */
+  checkedVia?: "sliv" | "autosliv";
 }
 
 export interface AnalysisResult {

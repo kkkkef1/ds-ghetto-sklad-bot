@@ -24,6 +24,7 @@ import * as factions from "./commands/factions.js";
 import * as autosliv from "./commands/autosliv.js";
 import * as autoslivReset from "./commands/autoslivReset.js";
 import * as autoslivSwitch from "./commands/autoslivSwitch.js";
+import { initChannelArchive } from "./archive/sessionChannels.js";
 import { handlePanelInteraction, isPanelInteraction, type PanelInteraction } from "./panel/core.js";
 import "./panel/sklad.js";
 import { initTwink } from "./twink/scheduler.js";
@@ -191,6 +192,8 @@ initTwink(client);
 initLogCheck(client);
 // /autosliv: после перезапуска убираем недокачанное и сообщаем тем, чей запрос прервался.
 autosliv.initAutosliv(client);
+// Каналы слива и автослива: через 7 дней в архив, ещё через 30 дней удаляются.
+initChannelArchive(client);
 // Бэкапы файлов настроек (раз в 6 часов, хранятся 14 суток) и защита от повреждения при записи.
 startBackups();
 

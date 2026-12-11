@@ -77,7 +77,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const session = createSession(channel.id, interaction.user.id, guild.id);
 
   await interaction.editReply({ content: `Сессия создана: ${channel}` });
-  await channel.send(`${interaction.user} сессия начата. Один запуск команды = одна сессия — данные из других сессий сюда не попадут.`);
+  await channel.send(`${interaction.user} сессия слива начата. Остановить в любой момент /stopsliv`);
 
   const abortController = new AbortController();
   registerSessionController(channel.id, { forceClose: () => abortController.abort() });

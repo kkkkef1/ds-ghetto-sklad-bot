@@ -96,8 +96,9 @@ export function getActiveSessionChannel(ownerId: string): string | undefined {
 
 /**
  * Frees the user's "one active session" slot. The Discord channel itself is
- * intentionally NOT deleted or archived — sessions are meant to remain as a
- * permanent record in the "Логи" category.
+ * not deleted here: it stays in the "Логи" category for 7 days, then
+ * archive/sessionChannels.ts moves it to an archive category and deletes it
+ * 30 days after that.
  */
 export function endSession(channelId: string) {
   const session = sessions.get(channelId);

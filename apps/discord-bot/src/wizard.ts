@@ -381,6 +381,7 @@ export async function runWizard(channel: TextChannel, session: Session, signal: 
           selectedFaction: session.faction!,
           adminName: session.adminName!,
           timeWindowMinutes: TIME_WINDOW_MINUTES,
+          checkedVia: "sliv",
         },
         info => { progress = info; }
       );

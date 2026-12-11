@@ -28,6 +28,7 @@ import { runAnalysis } from "@workspace/log-analyzer";
 import type { AnalysisProgress } from "@workspace/log-analyzer";
 import { addDaysToKey, formatDateTime, MINUTE_MS, mskToUtcMs, parseDateInput, parseTime } from "../activity/time.js";
 import { runExclusive } from "../analysisQueue.js";
+import { buildModal } from "../panel/ui.js";
 import { SITE_FACTIONS, type SiteFaction } from "../autosliv/factions.js";
 import {
   describeJobError,
@@ -92,26 +93,34 @@ function parseMoment(input: string, endOfDay: boolean, nowMs: number): number | 
   return mskToUtcMs(endOfDay ? addDaysToKey(dateKey, 1) : dateKey, "00:00");
 }
 
-function resolvePeriod(i: ChatInputCommandInteraction, nowMs: number): { startMs: number; endMs: number } | { error: string } {
-  const toRaw = i.options.getString("to");
-  const fromRaw = i.options.getString("from");
-  const hours = Number(i.options.getString("period") ?? DEFAULT_PERIOD_HOURS);
-
+/** Период из вариантов команды или из окна ввода: «последние N часов» либо свои from / to. */
+function computePeriod(
+  opts: { fromRaw?: string | null; toRaw?: string | null; hours?: number },
+  nowMs: number
+): { startMs: number; endMs: number } | { error: string } {
+  const hours = opts.hours ?? DEFAULT_PERIOD_HOURS;
   let endMs = nowMs;
-  if (toRaw) {
-    const t = parseMoment(toRaw, true, nowMs);
-    if (t === null) return { error: "Не понял «to». Пример: `11.12.2026` или `11.12.2026 18:30` (время по МСК)." };
+  if (opts.toRaw) {
+    const t = parseMoment(opts.toRaw, true, nowMs);
+    if (t === null) return { error: "Не понял конец периода. Пример: `11.12.2026` или `11.12.2026 18:30` (время по МСК)." };
     endMs = Math.min(t, nowMs);
   }
   let startMs = endMs - hours * 60 * MINUTE_MS;
-  if (fromRaw) {
-    const f = parseMoment(fromRaw, false, nowMs);
-    if (f === null) return { error: "Не понял «from». Пример: `10.12.2026` или `10.12.2026 06:00` (время по МСК)." };
+  if (opts.fromRaw) {
+    const f = parseMoment(opts.fromRaw, false, nowMs);
+    if (f === null) return { error: "Не понял начало периода. Пример: `10.12.2026` или `10.12.2026 06:00` (время по МСК)." };
     startMs = f;
   }
   if (startMs >= endMs) return { error: "Начало периода должно быть раньше конца." };
   if (endMs - startMs > MAX_PERIOD_MS) return { error: "За один раз можно проверить не больше 7 суток. Выберите период покороче." };
   return { startMs, endMs };
+}
+
+function resolvePeriod(i: ChatInputCommandInteraction, nowMs: number): { startMs: number; endMs: number } | { error: string } {
+  return computePeriod(
+    { fromRaw: i.options.getString("from"), toRaw: i.options.getString("to"), hours: Number(i.options.getString("period") ?? DEFAULT_PERIOD_HOURS) },
+    nowMs
+  );
 }
 
 function formatLeft(ms: number): string {
@@ -201,15 +210,13 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
 
   const session = createSession(channel.id, interaction.user.id, guild.id);
   await interaction.editReply({ content: `Сессия создана: ${channel}` });
-  await channel.send(
-    `${interaction.user} сессия автослива начата. Период: **${describePeriod(period)}**. ` +
-      "Один запуск команды = одна сессия — данные из других сессий сюда не попадут."
-  );
+  const helloText = () => `${interaction.user} сессия автослива начата. Период: **${describePeriod(period)}**. Остановить в любой момент /stopsliv`;
+  const hello = await channel.send(helloText());
 
   const abortController = new AbortController();
   registerSessionController(channel.id, { forceClose: () => abortController.abort() });
 
-  runAutoSession(interaction.client, channel, session, abortController.signal, period)
+  runAutoSession(interaction.client, channel, session, abortController.signal, period, () => hello.edit(helloText()).then(() => undefined))
     .catch(async (err) => {
       console.error(`[autosliv] Ошибка в сессии ${channel.id}:`, err);
       await channel.send("❌ Произошла ошибка при обработке. Сессия прервана — можно запустить новую командой `/autosliv`.").catch(() => {});
@@ -222,7 +229,19 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
 
 // ===================== ШАГИ В КАНАЛЕ =====================
 
-async function selectFaction(channel: TextChannel, ownerId: string, signal: AbortSignal): Promise<SiteFaction | null> {
+const PERIOD_PRESETS: Array<{ hours: number; label: string }> = [
+  { hours: 6, label: "6 часов" },
+  { hours: 12, label: "12 часов" },
+  { hours: 24, label: "Сутки" },
+  { hours: 48, label: "2 суток" },
+  { hours: 72, label: "3 суток" },
+  { hours: 120, label: "5 суток" },
+  { hours: 168, label: "Неделя" },
+];
+
+type Period = { startMs: number; endMs: number };
+
+export function factionView(period: Period): { content: string; components: ActionRowBuilder<ButtonBuilder>[] } {
   const rows: ActionRowBuilder<ButtonBuilder>[] = [];
   for (let i = 0; i < SITE_FACTIONS.length; i += 5) {
     rows.push(
@@ -231,40 +250,114 @@ async function selectFaction(channel: TextChannel, ownerId: string, signal: Abor
       )
     );
   }
-  rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("as_cancel").setLabel("Закончить сессию").setStyle(ButtonStyle.Danger)));
-  const prompt = "Выберите фракцию для анализа. Если фракция не будет выбрана в течение 10 минут, сессия закроется автоматически.";
-  const msg = await channel.send({ content: prompt, components: rows });
+  rows.push(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId("as_period").setLabel("Изменить период").setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId("as_cancel").setLabel("Закончить сессию").setStyle(ButtonStyle.Danger)
+    )
+  );
+  return {
+    content: `Период: **${describePeriod(period)}**\nВыберите фракцию для анализа. Если фракция не будет выбрана в течение 10 минут, сессия закроется автоматически.`,
+    components: rows,
+  };
+}
+
+export function periodView(period: Period): { content: string; components: ActionRowBuilder<ButtonBuilder>[] } {
+  const preset = PERIOD_PRESETS.map((p) => new ButtonBuilder().setCustomId(`as_p_${p.hours}`).setLabel(p.label).setStyle(ButtonStyle.Secondary));
+  return {
+    content: `Текущий период: **${describePeriod(period)}**\nВыберите готовый (считается от текущего момента, до 7 суток) или задайте свой.`,
+    components: [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(preset.slice(0, 5)),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        ...preset.slice(5),
+        new ButtonBuilder().setCustomId("as_p_custom").setLabel("Свой период").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId("as_p_back").setLabel("◀ Назад").setStyle(ButtonStyle.Secondary)
+      ),
+    ],
+  };
+}
+
+/**
+ * Выбор фракции кнопками. Тут же можно сменить период: готовые варианты или свои даты в окне ввода.
+ * period меняется на месте; onPeriodChanged обновляет приветственное сообщение с периодом.
+ */
+async function selectFaction(
+  channel: TextChannel,
+  ownerId: string,
+  signal: AbortSignal,
+  period: Period,
+  onPeriodChanged: () => Promise<void>
+): Promise<SiteFaction | null> {
+  const first = factionView(period);
+  const msg = await channel.send({ content: first.content, components: first.components });
 
   return new Promise<SiteFaction | null>((resolve) => {
     const collector = msg.createMessageComponentCollector({
       filter: (i) => i.user.id === ownerId,
       componentType: ComponentType.Button,
-      time: FACTION_SELECT_TIMEOUT_MS,
+      idle: FACTION_SELECT_TIMEOUT_MS,
     });
     let result: SiteFaction | null = null;
     const detachAbort = stopOnAbort(signal, () => collector.stop("force-closed"));
 
+    const setPeriod = async (next: Period) => {
+      period.startMs = next.startMs;
+      period.endMs = next.endMs;
+      await onPeriodChanged().catch((err) => console.error("[autosliv] Не удалось обновить сообщение с периодом:", err));
+    };
+
     collector.on("collect", async (interaction) => {
       try {
-        if (interaction.customId === "as_cancel") {
+        const id = interaction.customId;
+        if (id === "as_cancel") {
           await interaction.update({ content: "Сессия закрыта по вашему запросу.", components: [] });
           collector.stop("cancelled");
           return;
         }
-        const faction = SITE_FACTIONS.find((f) => `as_f_${f.code}` === interaction.customId);
+        if (id === "as_period") return void (await interaction.update(periodView(period)));
+        if (id === "as_p_back") return void (await interaction.update(factionView(period)));
+        if (id.startsWith("as_p_") && id !== "as_p_custom") {
+          const hours = Number(id.slice("as_p_".length));
+          if (!PERIOD_PRESETS.some((p) => p.hours === hours)) return;
+          const now = Date.now();
+          await setPeriod({ startMs: now - hours * 60 * MINUTE_MS, endMs: now });
+          return void (await interaction.update(factionView(period)));
+        }
+        if (id === "as_p_custom") {
+          await interaction.showModal(
+            buildModal("as_p_modal", "Свой период (МСК, до 7 суток)", [
+              { id: "from", label: "Начало: дд.мм.гггг или дд.мм.гггг чч:мм", value: formatDateTime(period.startMs), required: true, maxLength: 20 },
+              { id: "to", label: "Конец (пусто — сейчас)", placeholder: "дд.мм.гггг или дд.мм.гггг чч:мм", maxLength: 20 },
+            ])
+          );
+          const submit = await interaction
+            .awaitModalSubmit({ time: 5 * 60_000, filter: (m) => m.customId === "as_p_modal" && m.user.id === ownerId })
+            .catch(() => null);
+          if (!submit) return; // окно закрыли, ничего не вводя
+          const res = computePeriod({ fromRaw: submit.fields.getTextInputValue("from").trim(), toRaw: submit.fields.getTextInputValue("to").trim() || null }, Date.now());
+          if ("error" in res) {
+            await submit.reply({ content: `❌ ${res.error}`, ephemeral: true });
+            return;
+          }
+          await setPeriod(res);
+          if (submit.isFromMessage()) await submit.update(factionView(period));
+          else await submit.reply({ content: `Период изменён: ${describePeriod(period)}`, ephemeral: true });
+          return;
+        }
+        const faction = SITE_FACTIONS.find((f) => `as_f_${f.code}` === id);
         if (!faction) return;
         result = faction;
-        await interaction.update({ content: `Фракция: **${faction.name}**`, components: [] });
+        await interaction.update({ content: `Фракция: **${faction.name}** · Период: **${describePeriod(period)}**`, components: [] });
         collector.stop("selected");
       } catch (err) {
-        console.error("[autosliv] Не удалось обработать выбор фракции:", err);
+        console.error("[autosliv] Не удалось обработать нажатие при выборе фракции:", err);
       }
     });
 
     collector.on("end", async (_c, reason) => {
       detachAbort();
-      if (reason === "time") await msg.edit({ content: "⏱️ Фракция не выбрана в течение 10 минут — сессия закрыта.", components: [] }).catch(() => {});
-      else if (reason === "force-closed") await msg.edit({ content: prompt, components: [] }).catch(() => {});
+      if (reason === "time" || reason === "idle") await msg.edit({ content: "⏱️ Фракция не выбрана в течение 10 минут — сессия закрыта.", components: [] }).catch(() => {});
+      else if (reason === "force-closed") await msg.edit({ content: first.content, components: [] }).catch(() => {});
       resolve(result);
     });
   });
@@ -305,9 +398,10 @@ async function runAutoSession(
   channel: TextChannel,
   session: Session,
   signal: AbortSignal,
-  period: { startMs: number; endMs: number }
+  period: { startMs: number; endMs: number },
+  onPeriodChanged: () => Promise<void>
 ): Promise<void> {
-  const faction = await selectFaction(channel, session.ownerId, signal);
+  const faction = await selectFaction(channel, session.ownerId, signal, period, onPeriodChanged);
   if (!faction) {
     session.step = "done";
     return;
@@ -428,6 +522,7 @@ async function runAutoSession(
             selectedFaction: faction.analyzerId,
             adminName: session.adminName!,
             timeWindowMinutes: TIME_WINDOW_MINUTES,
+            checkedVia: "autosliv",
           },
           (info) => {
             progress = info;

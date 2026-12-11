@@ -216,6 +216,6 @@ export async function runAnalysis(input: AnalysisInput, onProgress?: ProgressCal
     totalItems: totalItemsCount,
     totalAmmo: totalAmmoCount,
     totalMedkits: totalMedkitsCount,
-    txtReport: generateTxtReport(playerResults, faction.id, startDate, endDate, totalItemsCount, totalAmmoCount, totalMedkitsCount),
+    txtReport: generateTxtReport(playerResults, faction.id, startDate, endDate, totalItemsCount, totalAmmoCount, totalMedkitsCount, input.checkedVia),
   };
 }

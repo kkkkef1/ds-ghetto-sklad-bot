@@ -86,13 +86,15 @@ export function generateTxtReport(
   endDate: string,
   totalItems: number,
   totalAmmo: number,
-  totalMedkits: number
+  totalMedkits: number,
+  checkedVia?: string
 ): string {
   const genTime = new Date().toLocaleString("ru-RU");
   const lines: string[] = [];
 
   lines.push("=".repeat(60));
   lines.push(`GTA5RP Admin Helper — ${faction}`);
+  if (checkedVia) lines.push(`Проверка сделана через: ${checkedVia} | kittyket`);
   lines.push(`⚠️ Проверяйте предметы и меру наказания!`);
   lines.push(`Сформировано: ${genTime}`);
   lines.push(`Период логов: ${startDate} — ${endDate}`);
