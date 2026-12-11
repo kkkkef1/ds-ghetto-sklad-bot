@@ -14,6 +14,9 @@ import * as help from "./commands/help.js";
 import * as sklad from "./commands/sklad.js";
 import * as twink from "./commands/twink.js";
 import * as factions from "./commands/factions.js";
+import * as autosliv from "./commands/autosliv.js";
+import * as autoslivReset from "./commands/autoslivReset.js";
+import * as autoslivSwitch from "./commands/autoslivSwitch.js";
 
 const commands = [
   startSession.data.toJSON(),
@@ -30,6 +33,9 @@ const commands = [
   sklad.data.toJSON(),
   twink.data.toJSON(),
   factions.data.toJSON(),
+  autosliv.data.toJSON(),
+  autoslivReset.data.toJSON(),
+  autoslivSwitch.data.toJSON(),
 ];
 
 /**

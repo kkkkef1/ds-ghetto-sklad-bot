@@ -24,6 +24,8 @@ export const FACTIONS: FactionConfig[] = [
   { id: "ARMY", displayName: "ARMY", kind: "gov" },
   { id: "GOV", displayName: "GOV", kind: "gov" },
   { id: "SASPA", displayName: "SASPA", kind: "gov" },
+  { id: "NEWS", displayName: "Weazel News", kind: "gov" },
+  { id: "EMS", displayName: "Medical Services", kind: "gov" },
   // Crime factions. All of them share the same serial-ownership rule
   // (kind: "crime" ⇒ isTrackableSerial() counts ANY serial, gov-prefixed or
   // masked alike — see isTrackableSerial below). The list itself does not
@@ -51,7 +53,7 @@ export function getFaction(id: string): FactionConfig {
 }
 
 const GOV_SERIAL_PREFIXES = [
-  "LSPD", "LSSD", "FIB", "ARMY", "GOV", "BCSO", "SAHP", "NG", "USMS", "PRISON", "PRIS",
+  "LSPD", "LSSD", "FIB", "ARMY", "GOV", "BCSO", "SAHP", "NG", "USMS", "PRISON", "PRIS", "NEWS", "EMS",
 ];
 
 export function isGovSerial(serial: string): boolean {

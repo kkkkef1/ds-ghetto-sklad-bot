@@ -21,6 +21,9 @@ import * as help from "./commands/help.js";
 import * as sklad from "./commands/sklad.js";
 import * as twink from "./commands/twink.js";
 import * as factions from "./commands/factions.js";
+import * as autosliv from "./commands/autosliv.js";
+import * as autoslivReset from "./commands/autoslivReset.js";
+import * as autoslivSwitch from "./commands/autoslivSwitch.js";
 import { initTwink } from "./twink/scheduler.js";
 import { initWarehouse } from "./warehouse/scheduler.js";
 import { initLogCheck } from "./logcheck/scheduler.js";
@@ -49,6 +52,9 @@ const commands = new Map<string, Command>([
   [sklad.data.name, sklad],
   [twink.data.name, twink],
   [factions.data.name, factions],
+  [autosliv.data.name, autosliv],
+  [autoslivReset.data.name, autoslivReset],
+  [autoslivSwitch.data.name, autoslivSwitch],
 ]);
 
 const client = new Client({
@@ -175,6 +181,8 @@ initWarehouse(client);
 initTwink(client);
 // Проверка логов за сутки (ПВП-участие, оскорбления в причинах): раз в сутки после полуночи по МСК, тот же аккаунт и очередь.
 initLogCheck(client);
+// /autosliv: после перезапуска убираем недокачанное и сообщаем тем, чей запрос прервался.
+autosliv.initAutosliv(client);
 // Бэкапы файлов настроек (раз в 6 часов, хранятся 14 суток) и защита от повреждения при записи.
 startBackups();
 

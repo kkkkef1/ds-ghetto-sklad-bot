@@ -101,6 +101,15 @@ function isMedkitItem(text: string): string | null {
   return null;
 }
 
+/**
+ * Может ли строка размещения вообще понадобиться анализу: оружие с серийным номером, патроны или аптечки.
+ * Всё остальное (овощи, одежда, рыба…) парсер всё равно отбросит, поэтому автосбор логов не хранит такие строки.
+ * Проверка намеренно мягкая (с запасом): точное решение всё равно принимает сам парсер.
+ */
+export function isRelevantPlacementText(text: string): boolean {
+  return extractSerial(text) !== null || isAmmoItem(text) !== null || isMedkitItem(text) !== null;
+}
+
 function isFactionVehicleTake(text: string): boolean {
   return /из\s+[A-Z]{2,}\d+/i.test(text);
 }

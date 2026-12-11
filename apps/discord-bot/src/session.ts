@@ -11,6 +11,7 @@ export type SessionStep =
   | "await_placements"
   | "await_roster"
   | "await_admin_name"
+  | "downloading"
   | "processing"
   | "done";
 

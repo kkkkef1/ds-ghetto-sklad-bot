@@ -14,7 +14,7 @@ import { runExclusive } from "./analysisQueue.js";
 
 const STEP_TIMEOUT_MS = 15 * 60_000; // 15 min per step — a stalled session doesn't hang forever
 const FACTION_SELECT_TIMEOUT_MS = 10 * 60_000; // 10 min to pick a faction, otherwise the session is closed
-const TIME_WINDOW_MINUTES = 3;
+export const TIME_WINDOW_MINUTES = 3;
 
 // Hard cap on the size of the placement logs fed into one analysis run.
 // This isn't about correctness — it's a resource guardrail: a single
@@ -28,7 +28,7 @@ const TIME_WINDOW_MINUTES = 3;
 // chunks is the right fix, not raising the cap.
 const MAX_PLACEMENT_LOG_CHARS = 50_000_000;
 
-const STAGE_LABELS: Record<AnalysisStage, string> = {
+export const STAGE_LABELS: Record<AnalysisStage, string> = {
   faction_log: "лог склада",
   placement_logs: "логи размещений",
   matching_ammo: "сопоставление патронов",
@@ -44,7 +44,7 @@ const STAGE_LABELS: Record<AnalysisStage, string> = {
  * already aborted). Returns a detach function to call once the step
  * settles normally, so the listener doesn't leak or fire after the fact.
  */
-function stopOnAbort(signal: AbortSignal, stop: () => void): () => void {
+export function stopOnAbort(signal: AbortSignal, stop: () => void): () => void {
   if (signal.aborted) {
     stop();
     return () => {};
@@ -197,7 +197,7 @@ function collectMultiText(
   });
 }
 
-async function collectSingleMessage(
+export async function collectSingleMessage(
   channel: TextChannel,
   ownerId: string,
   signal: AbortSignal,
