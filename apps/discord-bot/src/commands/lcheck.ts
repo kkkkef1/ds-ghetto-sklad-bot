@@ -16,7 +16,8 @@ import { addDaysToKey, formatDateKey, mskDateKey, parseDateInput, parseTime } fr
 import { parseIds } from "../activity/util.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
 import { isLogCheckRunning, LC_BUILD_ID, summarize } from "../logcheck/runner.js";
-import { buildWeeklyFor, runDay, runWeek } from "../logcheck/scheduler.js";
+import { MAX_PERIOD_DAYS } from "../logcheck/period.js";
+import { buildPeriodFor, buildWeeklyFor, postPeriod, runDay, runWeek } from "../logcheck/scheduler.js";
 import { mondayOf } from "../logcheck/weekly.js";
 import {
   DEFAULT_START_MINUTE,
@@ -24,6 +25,7 @@ import {
   getHistory,
   getSettings,
   getWords,
+  historyRange,
   isDayDone,
   isWeekDone,
   removeWord,
@@ -91,6 +93,15 @@ export const data = new SlashCommandBuilder()
       .addStringOption((o) => o.setName("date").setDescription("Любая дата нужной недели: дд.мм.гггг. По умолчанию — прошлая неделя"))
       .addBooleanOption((o) => o.setName("post").setDescription("true — отправить в канал и засчитать неделю (по умолчанию — показать только вам)"))
   )
+  .addSubcommand((sc) =>
+    sc
+      .setName("period")
+      .setDescription("Активность фракций за период из накопленных данных (мгновенно, сайт не читается); видно только вам")
+      .addStringOption((o) => o.setName("from").setDescription("С какой даты (включительно): дд.мм.гггг или дд.мм").setRequired(true))
+      .addStringOption((o) => o.setName("to").setDescription("По какую дату (включительно): дд.мм.гггг. По умолчанию — вчера"))
+      .addStringOption((o) => o.setName("faction").setDescription("Только эта фракция (по умолчанию — все действующие)").addChoices(...factionChoices))
+      .addBooleanOption((o) => o.setName("post").setDescription("true — отправить в канал сводок (по умолчанию — показать только вам)"))
+  )
   .addSubcommandGroup((g) =>
     g
       .setName("words")
@@ -127,6 +138,14 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
   await interaction.respond(choices);
 }
 
+/** С какого дня и сколько хранятся итоги для /lcheck period. */
+function renderRecording(): string {
+  const r = historyRange();
+  if (!r.first) return `Запись для /lcheck period: пока пусто (итоги копятся с первой проверки, хранится до ${r.keepDays} суток)`;
+  const ext = r.firstExt ? `ган-шоп, GW, ограбления — с ${formatDateKey(r.firstExt)}` : "ган-шоп, GW, ограбления — после первой проверки";
+  return `Запись для /lcheck period: войны, ВЗХ, черный рынок — с ${formatDateKey(r.first)}; ${ext}; суток в базе: ${r.days} (хранится до ${r.keepDays})`;
+}
+
 export function minuteLabel(minute: number): string {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
@@ -142,6 +161,7 @@ export function renderStatus(): string {
     `Канал сводок: ${s.channelId ? `<#${s.channelId}>` : "не задан (/lcheck channel) — автопроверка не стартует"}`,
     `Фракции (общие со складом): ${getFactions().map((f) => f.name).join(", ") || "не выбрано"}`,
     `Недельная сводка по ПВП: ${s.weeklyEnabled ? "включена (понедельник 00:30 МСК)" : "выключена"}; накоплено итогов по суткам: ${Object.keys(getHistory()).length}`,
+    renderRecording(),
     `Слов в списке: ${words.filter((w) => w.level === "hard").length} оскорблений, ${words.filter((w) => w.level === "soft").length} спорных`,
     `Сейчас: ${isLogCheckRunning() ? "идёт проверка" : "свободно"}${lock.holder ? `; на сайте работает «${lock.holder}»` : ""}${lock.waiting.length ? `; в очереди: ${lock.waiting.join(", ")}` : ""}`,
   ];
@@ -253,6 +273,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       );
     case "week":
       return void (await handleWeek(interaction));
+    case "period":
+      return void (await handlePeriod(interaction));
     case "run":
       return void (await handleRun(interaction));
   }
@@ -333,5 +355,38 @@ async function handleWeek(interaction: ChatInputCommandInteraction): Promise<voi
     await interaction.editReply({ content: `Недельная сводка отправлена в канал (данные за ${sent.daysWithData} из 7 суток).`, components: [] });
   } catch (err) {
     await interaction.editReply({ content: `Не удалось отправить: ${err instanceof Error ? err.message : String(err)}`.slice(0, 1990), components: [] });
+  }
+}
+
+async function handlePeriod(interaction: ChatInputCommandInteraction): Promise<void> {
+  const fail = (content: string) => interaction.reply({ content, ephemeral: true });
+  const now = Date.now();
+  const today = mskDateKey(now);
+  const yesterday = addDaysToKey(today, -1);
+  const from = parseDateInput(interaction.options.getString("from", true), now);
+  const toInput = interaction.options.getString("to");
+  const to = toInput ? parseDateInput(toInput, now) : yesterday;
+  if (!from || !to) return void (await fail("Не разобрал дату. Формат: дд.мм.гггг, например 01.12.2026."));
+  if (from > to) return void (await fail("Начало периода позже конца. Укажите сначала раннюю дату, потом позднюю."));
+  if (to > yesterday) return void (await fail("Сутки до конца периода ещё не закончились: можно запросить только прошедшие дни (до вчера включительно)."));
+  const span = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+  if (span > MAX_PERIOD_DAYS) return void (await fail(`Период слишком длинный: ${span} суток, максимум ${MAX_PERIOD_DAYS}.`));
+
+  const faction = interaction.options.getString("faction");
+  const result = buildPeriodFor(from, to, faction);
+  if (!result) return void (await fail("Не выбрано ни одной фракции (/factions) или выбранной нет в списке проверяемых."));
+
+  const post = interaction.options.getBoolean("post") ?? false;
+  if (post) {
+    if (!getSettings().channelId) return void (await fail("Канал для сводок не задан (/lcheck channel). Уберите post или задайте канал."));
+    await interaction.deferReply({ ephemeral: true });
+    const delivered = await postPeriod(interaction.client, from, to, result.messages).catch(() => false);
+    await interaction.editReply(delivered ? `Активность за ${formatDateKey(from)} – ${formatDateKey(to)} отправлена в канал.` : "Не удалось отправить в канал: проверьте /lcheck channel.");
+    return;
+  }
+
+  await interaction.reply({ content: result.messages[0].slice(0, 1990), ephemeral: true, allowedMentions: { parse: [] } });
+  for (const message of result.messages.slice(1, 5)) {
+    await interaction.followUp({ content: message, ephemeral: true, allowedMentions: { parse: [] } });
   }
 }

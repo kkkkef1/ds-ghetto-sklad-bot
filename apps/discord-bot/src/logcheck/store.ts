@@ -1,11 +1,13 @@
 // ===================== НАСТРОЙКИ ПРОВЕРКИ ЛОГОВ =====================
 //
 // Канал, время запуска, список слов и журнал «за какие сутки уже отправлено» — один JSON-файл
-// (LC_STORE_FILE, по умолчанию ./data/logcheck-store.json). Сами логи нигде не сохраняются:
-// они живут в памяти только на время проверки.
+// (LC_STORE_FILE, по умолчанию ./data/logcheck-store.json). Итоги по суткам (только счётчики, для недельной
+// сводки и запроса за период) лежат отдельным компактным файлом (LC_HISTORY_FILE, по умолчанию
+// ./data/logcheck-history.json). Сами логи нигде не сохраняются: они живут в памяти только на время проверки.
 
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { mskDateKey } from "../activity/time.js";
 import { defaultWords, type WordEntry, type WordLevel } from "./words.js";
 import { hasStoreFile, readStoreFile, registerStoreFile, writeStoreFile } from "../storage.js";
 
@@ -28,19 +30,40 @@ interface StoreData {
    * по каждому мероприятию. Это только счётчики, самих логов здесь нет. Хранятся последние 120 суток.
    */
   history: Record<string, DayStats>;
+  /** С какого дня бот начал записывать ган-шоп, GW и ограбления («2026-12-12»): день первого запуска этой версии. */
+  extSince: string;
+  /** Оповещение о новых показателях и команде /lcheck period уже отправлено в канал. */
+  extAnnounced: boolean;
 }
 
 /** Итоги суток по фракции: игроки по ПВП-мероприятиям (уникальные), число вывезенных хаммеров (ВЗХ) и участники захвата черного рынка. */
-export type DayStats = Record<string, { name: string; events: Record<string, number>; hummers?: number; market?: number; incomplete?: boolean; vzh?: boolean }>;
+export type DayStats = Record<string, { name: string; events: Record<string, number>; hummers?: number; market?: number; gunshop?: number; gunshopMats?: number; gw?: number; gwGraffiti?: number; gwMoney?: number; robbery?: number; incomplete?: boolean; vzh?: boolean; ext?: boolean }>;
 
 export const DEFAULT_START_MINUTE = 10;
 
 function emptyStore(): StoreData {
-  return { guildId: null, channelId: null, enabled: true, startMinute: DEFAULT_START_MINUTE, words: defaultWords(), lastRuns: {}, lastRunSummary: null, weeklyEnabled: true, weeklyRuns: {}, history: {} };
+  return { guildId: null, channelId: null, enabled: true, startMinute: DEFAULT_START_MINUTE, words: defaultWords(), lastRuns: {}, lastRunSummary: null, weeklyEnabled: true, weeklyRuns: {}, history: {}, extSince: mskDateKey(Date.now()), extAnnounced: false };
 }
 
 const DATA_FILE = process.env.LC_STORE_FILE || `${process.cwd()}/data/logcheck-store.json`;
 registerStoreFile(DATA_FILE);
+const HISTORY_FILE = process.env.LC_HISTORY_FILE || `${process.cwd()}/data/logcheck-history.json`;
+registerStoreFile(HISTORY_FILE);
+/** Сколько суток итогов хранится (около трёх лет: это примерно 1,4 МБ на 5 фракций). */
+const HISTORY_KEEP_DAYS = 1100;
+
+function loadHistory(fallback: unknown): Record<string, DayStats> {
+  try {
+    if (hasStoreFile(HISTORY_FILE)) {
+      const parsed = JSON.parse(readStoreFile(HISTORY_FILE)) as unknown;
+      if (parsed && typeof parsed === "object") return parsed as Record<string, DayStats>;
+    }
+  } catch (err) {
+    console.error("[logcheck] Не удалось прочитать файл истории:", err);
+  }
+  // Файла истории ещё нет: старые версии хранили итоги прямо в основном файле — переносим.
+  return fallback && typeof fallback === "object" ? (fallback as Record<string, DayStats>) : {};
+}
 
 function load(): StoreData {
   const base = emptyStore();
@@ -60,17 +83,23 @@ function load(): StoreData {
         lastRunSummary: raw.lastRunSummary ?? base.lastRunSummary,
         weeklyEnabled: typeof raw.weeklyEnabled === "boolean" ? raw.weeklyEnabled : base.weeklyEnabled,
         weeklyRuns: raw.weeklyRuns && typeof raw.weeklyRuns === "object" ? raw.weeklyRuns : base.weeklyRuns,
-        history: raw.history && typeof raw.history === "object" ? raw.history : base.history,
+        history: loadHistory(raw.history),
+        extSince: typeof raw.extSince === "string" ? raw.extSince : base.extSince,
+        // Новая установка с нуля не получает «оповещение об обновлении»: сообщать не о чем.
+        extAnnounced: typeof raw.extAnnounced === "boolean" ? raw.extAnnounced : false,
       };
     }
   } catch (err) {
     console.error("[logcheck] Не удалось прочитать файл настроек, начинаю с настроек по умолчанию:", err);
   }
+  base.history = loadHistory(null);
+  base.extAnnounced = true;
   return base;
 }
 
 const data: StoreData = load();
 let saveScheduled = false;
+let historySaveScheduled = false;
 
 function persist(): void {
   if (saveScheduled) return;
@@ -79,12 +108,31 @@ function persist(): void {
     saveScheduled = false;
     try {
       mkdirSync(dirname(DATA_FILE), { recursive: true });
-      writeStoreFile(DATA_FILE, JSON.stringify(data, null, 2));
+      // История лежит в своём файле (компактно), в основной не пишется.
+      writeStoreFile(DATA_FILE, JSON.stringify({ ...data, history: undefined }, null, 2));
     } catch (err) {
       console.error("[logcheck] Не удалось сохранить файл настроек:", err);
     }
   });
 }
+
+function persistHistory(): void {
+  if (historySaveScheduled) return;
+  historySaveScheduled = true;
+  queueMicrotask(() => {
+    historySaveScheduled = false;
+    try {
+      mkdirSync(dirname(HISTORY_FILE), { recursive: true });
+      writeStoreFile(HISTORY_FILE, JSON.stringify(data.history));
+    } catch (err) {
+      console.error("[logcheck] Не удалось сохранить файл истории:", err);
+    }
+  });
+}
+
+// Первый запуск после обновления: записываем дату начала записи новых показателей и переносим историю в свой файл.
+persist();
+persistHistory();
 
 export const getSettings = (): Readonly<StoreData> => data;
 export const getWords = (): WordEntry[] => data.words;
@@ -149,13 +197,11 @@ export function setLastRunSummary(summary: NonNullable<StoreData["lastRunSummary
 
 // ---- история ПВП и недельные сводки ----
 
-const HISTORY_KEEP_DAYS = 120;
-
 export const getHistory = (): Readonly<Record<string, DayStats>> => data.history;
 export const hasDayStats = (dateKey: string): boolean => dateKey in data.history;
 
 /** Запоминает итоги суток по прочитанным фракциям (фракции с ошибкой не трогаем). Повторная проверка суток обновляет данные. */
-export function recordDayStats(dateKey: string, factions: { code: string; name: string; error?: string; incomplete: boolean; hummers: number; market: Set<string>; pvp: Map<string, Set<string>> }[], vzh: "yes" | "no" | "unknown"): void {
+export function recordDayStats(dateKey: string, factions: { code: string; name: string; error?: string; incomplete: boolean; hummers: number; market: Set<string>; gunshop: { unloads: number; materials: number }; gw: { wins: number; graffiti: number; money: number }; robbery: { count: number; players: Set<string> }; pvp: Map<string, Set<string>> }[], vzh: "yes" | "no" | "unknown"): void {
   const day: DayStats = { ...(data.history[dateKey] ?? {}) };
   let any = false;
   for (const f of factions) {
@@ -168,7 +214,12 @@ export function recordDayStats(dateKey: string, factions: { code: string; name: 
       events: Object.fromEntries([...f.pvp.entries()].map(([event, ids]) => [event, ids.size])),
       ...(f.hummers ? { hummers: f.hummers } : {}),
       ...(f.market.size ? { market: f.market.size } : {}),
+      ...(f.gunshop.unloads ? { gunshop: f.gunshop.unloads, gunshopMats: f.gunshop.materials } : {}),
+      ...(f.gw.wins ? { gw: f.gw.wins, gwGraffiti: f.gw.graffiti, gwMoney: f.gw.money } : {}),
+      ...(f.robbery.count ? { robbery: f.robbery.count } : {}),
       ...(f.incomplete ? { incomplete: true } : {}),
+      // Метка «ган-шоп, GW и ограбления в этих итогах записаны»: по ней отличаем «0» от «не записывалось».
+      ext: true,
     };
     any = true;
   }
@@ -176,6 +227,18 @@ export function recordDayStats(dateKey: string, factions: { code: string; name: 
   data.history[dateKey] = day;
   const keys = Object.keys(data.history).sort();
   for (const k of keys.slice(0, Math.max(0, keys.length - HISTORY_KEEP_DAYS))) delete data.history[k];
+  persistHistory();
+}
+
+/** Самые ранние и самые поздние сутки в истории и первые сутки с новыми показателями (ган-шоп, GW, ограбления). */
+export function historyRange(): { first: string | null; last: string | null; firstExt: string | null; days: number; keepDays: number } {
+  const keys = Object.keys(data.history).sort();
+  const firstExt = keys.find((k) => Object.values(data.history[k]).some((f) => f.ext)) ?? null;
+  return { first: keys[0] ?? null, last: keys.at(-1) ?? null, firstExt, days: keys.length, keepDays: HISTORY_KEEP_DAYS };
+}
+
+export function markExtAnnounced(): void {
+  data.extAnnounced = true;
   persist();
 }
 

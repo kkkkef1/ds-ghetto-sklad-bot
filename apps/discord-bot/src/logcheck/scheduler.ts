@@ -12,7 +12,8 @@ import { ClientIO } from "../warehouse/discordIO.js";
 import { ownerId } from "../warehouse/scheduler.js";
 import { getFactions } from "../warehouse/store.js";
 import { isLogCheckRunning, runLogCheck, summarize, windowForDate, type LogCheckResult } from "./runner.js";
-import { getHistory, getSettings, hasDayStats, isDayDone, isWeekDone, markDayDone, markWeekDone, recordDayStats, setLastRunSummary } from "./store.js";
+import { buildAnnouncement, buildPeriod } from "./period.js";
+import { getHistory, getSettings, hasDayStats, historyRange, isDayDone, isWeekDone, markDayDone, markExtAnnounced, markWeekDone, recordDayStats, setLastRunSummary } from "./store.js";
 import { buildWeekly, mondayOf, type WeeklyResult } from "./weekly.js";
 
 const TICK_MS = 60_000;
@@ -167,10 +168,45 @@ async function weeklyTick(client: Client): Promise<void> {
   }
 }
 
+// ---------------- запрос за период и разовое оповещение об обновлении ----------------
+
+/** Активность за период from–to (включительно) из накопленных итогов; faction — только эта фракция. */
+export function buildPeriodFor(from: string, to: string, faction?: string | null) {
+  const factions = getFactions().filter((f) => !faction || f.code === faction).map((f) => ({ code: f.code, name: f.name }));
+  if (!factions.length) return null;
+  return buildPeriod(from, to, getHistory(), factions);
+}
+
+/** Отправляет сообщения запроса за период в канал сводок. */
+export function postPeriod(client: Client, from: string, to: string, messages: string[]): Promise<boolean> {
+  return postSummary(client, `period:${from}:${to}:${Date.now()}`, messages);
+}
+
+let announcing = false;
+
+/** Один раз после обновления: сообщает в канал о новых показателях и с какого дня они пишутся. Если канала пока нет — ждёт. */
+async function announceTick(client: Client): Promise<void> {
+  const s = getSettings();
+  if (s.extAnnounced || !s.channelId || announcing) return;
+  announcing = true;
+  try {
+    const text = buildAnnouncement(s.extSince, historyRange().first, s.startMinute);
+    if (await postSummary(client, "ext-announce", [text])) {
+      markExtAnnounced();
+      console.log("[logcheck] Оповещение об обновлении отправлено в канал.");
+    }
+  } finally {
+    announcing = false;
+  }
+}
+
 /** Подключает расписание к уже запущенному клиенту. Вызывать один раз. */
 export function initLogCheck(client: Client): void {
   setInterval(() => {
     void tick(client).catch((e) => console.error("[logcheck] tick:", e));
     void weeklyTick(client).catch((e) => console.error("[logcheck] weekly tick:", e));
+    void announceTick(client).catch((e) => console.error("[logcheck] announce tick:", e));
   }, TICK_MS).unref();
+  // Не ждём минуту после старта: оповещение уходит сразу, как только бот подключился.
+  setTimeout(() => void announceTick(client).catch((e) => console.error("[logcheck] announce:", e)), 15_000).unref();
 }

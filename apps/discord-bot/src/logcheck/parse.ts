@@ -7,6 +7,10 @@
 //   Входит на территорию войны за …            (ПВП-мероприятие)
 //   вывозит хаммер с территории и получает N материалов …   (ВЗХ: входов нет, считаем число таких строк = вывезенных хаммеров;
 //                                                            количество материалов не важно)
+//   Разгружает N материалов из оружейного магазина   (Ган-шоп: считаем разгрузки и материалы;
+//                                                     «Спас украденную машину…» не берём — это силовики)
+//   Закрашивает N граффити и получает M$ за победу в GRAFFITI WAR   (GW: победа фракции, автор SYSTEM)
+//   Грабит человека.                                 (ограбления: число строк и уникальные игроки)
 //   участвует в захвате черного рынка.         (захват черного рынка, раз в сутки: считаем уникальных участников)
 
 import type { LogRow } from "../warehouse/logsPage.js";
@@ -37,13 +41,33 @@ const KIND_BY_WORD: Record<string, ReasonKind> = { повышает: "promotion"
 
 const HUMMER_RE = /^вывозит\s+хаммер/iu;
 // «черного» и «чёрного» — оба написания.
+const GUNSHOP_RE = /^Разгружает\s+([\d\s]+?)\s+материалов\s+из\s+оружейного\s+магазина/iu;
+const GW_RE = /^Закрашивает\s+(\d+)\s+граффити\s+и\s+получает\s+([\d\s]+?)\s*\$\s+за\s+победу\s+в\s+GRAFFITI\s+WAR/iu;
+const ROBBERY_RE = /^Грабит\s+человека/iu;
+const toInt = (s: string): number => Number(s.replace(/\D/g, "")) || 0;
 const MARKET_RE = /^участвует в захвате ч[её]рного рынка/iu;
 
-export function parseRow(row: LogRow): { reason?: ReasonEvent; pvp?: PvpEntry; hummer?: boolean; market?: { characterId: string } } {
+export interface ParsedRow {
+  reason?: ReasonEvent;
+  pvp?: PvpEntry;
+  hummer?: boolean;
+  market?: { characterId: string };
+  gunshop?: { materials: number };
+  gw?: { graffiti: number; money: number };
+  robbery?: { characterId: string };
+}
+
+export function parseRow(row: LogRow): ParsedRow {
   const text = row.text.replace(/\s+/g, " ").trim();
 
   if (HUMMER_RE.test(text)) return { hummer: true };
   if (MARKET_RE.test(text)) return { market: { characterId: row.characterId || row.character } };
+
+  const gunshop = text.match(GUNSHOP_RE);
+  if (gunshop) return { gunshop: { materials: toInt(gunshop[1]) } };
+  const gw = text.match(GW_RE);
+  if (gw) return { gw: { graffiti: toInt(gw[1]), money: toInt(gw[2]) } };
+  if (ROBBERY_RE.test(text)) return { robbery: { characterId: row.characterId || row.character } };
 
   const action = text.match(ACTION_RE);
   if (action) {

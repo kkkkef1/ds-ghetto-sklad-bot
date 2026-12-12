@@ -45,7 +45,7 @@ export interface LogCheckResult {
 }
 
 /** Номер сборки модуля: видно в /lcheck status, какой код запущен. */
-export const LC_BUILD_ID = "2026-12-10.r5";
+export const LC_BUILD_ID = "2026-12-12.r7";
 
 let running = false;
 export const isLogCheckRunning = (): boolean => running;
@@ -85,6 +85,9 @@ async function runLocked(day: DayWindow, io: OperatorIO, opts: { onlyFactions?: 
         pages: 0,
         hummers: 0,
         market: new Set(),
+        gunshop: { unloads: 0, materials: 0 },
+        gw: { wins: 0, graffiti: 0, money: 0 },
+        robbery: { count: 0, players: new Set() },
         findings: [],
         pvp: new Map(),
       };
@@ -111,8 +114,21 @@ async function runLocked(day: DayWindow, io: OperatorIO, opts: { onlyFactions?: 
         if (result.incomplete) notices.push(`${result.name}: логи за сутки прочитаны не полностью (слишком много страниц) — данные могут быть неполными.`);
 
         for (const row of fetched.rows) {
-          const { reason, pvp, hummer, market } = parseRow(row);
+          const { reason, pvp, hummer, market, gunshop, gw, robbery } = parseRow(row);
           if (hummer) result.hummers++;
+          if (gunshop) {
+            result.gunshop.unloads++;
+            result.gunshop.materials += gunshop.materials;
+          }
+          if (gw) {
+            result.gw.wins++;
+            result.gw.graffiti += gw.graffiti;
+            result.gw.money += gw.money;
+          }
+          if (robbery) {
+            result.robbery.count++;
+            result.robbery.players.add(robbery.characterId);
+          }
           if (market) result.market.add(market.characterId);
           if (pvp) {
             const set = result.pvp.get(pvp.event) ?? new Set<string>();
@@ -177,7 +193,12 @@ export function summarize(r: LogCheckResult): string {
     else {
       const pvp = [...f.pvp.entries()].map(([event, ids]) => `${event}: ${ids.size}`).join("; ") || "ПВП нет";
       const hummers = (f.hummers ? `, хаммеров ${f.hummers}` : "") + (f.market.size ? `, черный рынок ${f.market.size}` : "");
-      lines.push(`• ${f.name}: строк ${f.rowsRead} (страниц ${f.pages}), нарушений ${f.findings.length}, ${pvp}${hummers}${f.incomplete ? " — данные неполные" : ""}`);
+      const extra = [
+        f.gunshop.unloads ? `ган-шоп ${f.gunshop.unloads} (${f.gunshop.materials} мат.)` : "",
+        f.gw.wins ? `GW побед ${f.gw.wins}` : "",
+        f.robbery.count ? `ограблений ${f.robbery.count}` : "",
+      ].filter(Boolean);
+      lines.push(`• ${f.name}: строк ${f.rowsRead} (страниц ${f.pages}), нарушений ${f.findings.length}, ${pvp}${hummers}${extra.length ? `, ${extra.join(", ")}` : ""}${f.incomplete ? " — данные неполные" : ""}`);
     }
   }
   lines.push(`ВЗХ: ${r.vzh === "yes" ? "был" : r.vzh === "no" ? "не было" : "проверить не удалось"}`);

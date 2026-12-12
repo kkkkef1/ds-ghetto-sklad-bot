@@ -41,6 +41,12 @@ export interface FactionResult {
   hummers: number;
   /** Захват черного рынка: ID уникальных участников за сутки. */
   market: Set<string>;
+  /** Ган-шоп: число разгрузок и суммарно материалов за сутки. */
+  gunshop: { unloads: number; materials: number };
+  /** Graffiti War: победы фракции, закрашено граффити, получено денег. */
+  gw: { wins: number; graffiti: number; money: number };
+  /** Ограбления: число строк «Грабит человека» и ID уникальных игроков. */
+  robbery: { count: number; players: Set<string> };
   findings: Finding[];
   /** Событие («война за ресурсы») → ID вошедших персонажей (уникальные). */
   pvp: Map<string, Set<string>>;
@@ -73,6 +79,31 @@ export function dotted(name: string, width: number, value: string): string {
 export const HUMMER_TITLE = "ВЗХ — вывезено хаммеров";
 /** Блок захвата черного рынка (раз в сутки): сколько игроков участвовало по фракциям. */
 export const MARKET_TITLE = "Захват черного рынка — участвовало";
+
+export const GUNSHOP_TITLE = "Ган-шоп — разгрузки";
+export const GW_TITLE = "Graffiti War — победы";
+export const ROBBERY_TITLE = "Ограбления человека";
+
+/** 5000 → «5 000». */
+export const fmtNum = (n: number): string => n.toLocaleString("ru-RU").replace(/\u00a0/g, " ");
+
+/** Блоки ган-шопа, GW и ограблений: показываются, только если хоть у одной фракции есть данные; ⚠️ на нулях не ставим. */
+function extraSections(results: FactionResult[]): string[] {
+  const width = Math.max(...results.map((r) => r.name.length)) + 8;
+  const block = (title: string, has: (r: FactionResult) => boolean, value: (r: FactionResult) => string): string | null => {
+    if (!results.some((r) => !r.error && has(r))) return null;
+    const lines = results.map((r) => {
+      if (r.error) return `> ${dotted(r.name, width, "⚠️ нет данных")}`;
+      return `> ${dotted(r.name, width, value(r))}${r.incomplete ? " ⚠️ данные неполные" : ""}`;
+    });
+    return [`**${title}:**`, ...lines].join("\n");
+  };
+  return [
+    block(GUNSHOP_TITLE, (r) => r.gunshop.unloads > 0, (r) => (r.gunshop.unloads ? `${r.gunshop.unloads} (${fmtNum(r.gunshop.materials)} мат.)` : "0")),
+    block(GW_TITLE, (r) => r.gw.wins > 0, (r) => (r.gw.wins ? `${r.gw.wins} (${fmtNum(r.gw.graffiti)} граффити, ${fmtNum(r.gw.money)}$)` : "0")),
+    block(ROBBERY_TITLE, (r) => r.robbery.count > 0, (r) => (r.robbery.count ? `${r.robbery.count} (игроков: ${r.robbery.players.size})` : "0")),
+  ].filter((s): s is string => s !== null);
+}
 
 function pvpSections(results: FactionResult[], vzh: VzhStatus): string[] {
   const header = (event?: string) => `**Участие в ПВП-мероприятиях${event ? ` (${event})` : ""}:**`;
@@ -158,7 +189,7 @@ function attentionBlocks(r: FactionResult): string[] {
 export function buildSummary(dateKey: string, results: FactionResult[], vzh: VzhStatus = "no"): string[] {
   const parts: { text: string; sep: string }[] = [];
   parts.push({ text: `**Сводка за ${formatDateKey(dateKey)} с 00:00 по 23:59**`, sep: "" });
-  for (const section of pvpSections(results, vzh)) parts.push({ text: section, sep: "\n\n" });
+  for (const section of [...pvpSections(results, vzh), ...extraSections(results)]) parts.push({ text: section, sep: "\n\n" });
 
   const attention = results.flatMap(attentionBlocks);
   parts.push({ text: `**Действия требующие внимания:**`, sep: "\n\n" });
