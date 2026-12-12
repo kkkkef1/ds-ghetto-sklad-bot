@@ -75,7 +75,7 @@ export const data = new SlashCommandBuilder()
   .addSubcommand((sc) =>
     sc
       .setName("mode")
-      .setDescription("Режим сводки: live — почасовая из общего лога (сообщение за день редактируется), legacy — раз в сутки по фракциям")
+      .setDescription("Режим сводки: live (почасовая из общего лога) или legacy (раз в сутки); пусто — показать")
       .addStringOption((o) =>
         o
           .setName("mode")
