@@ -37,6 +37,18 @@ export interface CaptRecord {
   canceled: boolean;
   createdAt: number;
   mirrors: CaptMirrorRef[];
+  /** Итог из второго сообщения («Результат: Победа The Ballas Gang»): сырой текст результата. */
+  result?: string | null;
+  /** Победитель, если результат — «Победа <фракция>». */
+  winner?: string | null;
+  /** Ссылка на статистику боя из второго сообщения. */
+  statsUrl?: string | null;
+}
+
+export interface CaptResultInfo {
+  result: string | null;
+  winner: string | null;
+  statsUrl: string | null;
 }
 
 export interface DestinationSettings {
@@ -146,6 +158,29 @@ export function findRecordByCaptNumber(dayKey: string, captNumber: string): Capt
   return Object.values(data.records).find(
     (r) => r.dayKey === dayKey && r.captNumber === captNumber && !r.canceled
   );
+}
+
+/**
+ * Ищет запись по номеру забива за день, в том числе отменённую. Нужна для второго сообщения капта
+ * (с результатом): после отмены кнопкой оно не должно считаться новым каптом.
+ */
+export function findAnyRecordByCaptNumber(dayKey: string, captNumber: string): CaptRecord | undefined {
+  return Object.values(data.records).find((r) => r.dayKey === dayKey && r.captNumber === captNumber);
+}
+
+/**
+ * Запоминает итог капта (победитель, статистика). Возвращает запись, если что-то изменилось, и null, если такой итог
+ * уже записан (повторное сообщение/правка без изменений — сообщения заново редактировать не нужно). Счётчики не трогает.
+ */
+export function setCaptResult(id: string, info: CaptResultInfo): CaptRecord | null {
+  const record = data.records[id];
+  if (!record) return null;
+  if ((record.result ?? null) === info.result && (record.winner ?? null) === info.winner && (record.statsUrl ?? null) === info.statsUrl) return null;
+  record.result = info.result;
+  record.winner = info.winner;
+  record.statsUrl = info.statsUrl;
+  persist();
+  return record;
 }
 
 /** Records a new capture: +1 attack for the attacker, +1 defense for the defender. */

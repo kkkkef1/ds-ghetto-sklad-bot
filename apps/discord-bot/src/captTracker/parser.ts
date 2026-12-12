@@ -21,13 +21,10 @@
 // the label so both the old single-colon, own-line style and the current
 // double-colon, same-line style work without needing two code paths.
 //
-// The source message is also edited in place once the capture resolves
-// (the relay bot adds "Результат:"/"Статистика:" to the same message).
-// We only care about the *first* post for a given capture — that edit is
-// deliberately ignored (see listener.ts, which only handles
-// Events.MessageCreate, never MessageUpdate). This parser just extracts
-// whatever labelled fields are present; the caller decides what's
-// mandatory.
+// Когда капт заканчивается, приходит второе сообщение (или правка первого) с теми же
+// полями плюс «Результат:» и «Статистика:». Счётчики считаются только по первому
+// сообщению, а итог (победитель, ссылка на статистику) берётся отсюда — см. listener.ts.
+// Парсер просто достаёт все найденные поля, а что обязательно — решает вызывающий код.
 
 import type { Embed, Message } from "discord.js";
 
@@ -158,6 +155,24 @@ export function parseCaptMessage(text: string): ParsedCaptMessage | null {
     attacker,
     defender,
   };
+}
+
+export interface ParsedCaptResult {
+  /** Сырой текст результата: «Победа The Ballas Gang». */
+  result: string;
+  /** Победитель, если результат — «Победа <фракция>»; для других итогов (ничья и т. п.) null. */
+  winner: string | null;
+  /** Ссылка на статистику из «Статистика: [Кликабельно](https://…)». */
+  statsUrl: string | null;
+}
+
+/** Достаёт итог капта из второго сообщения («Результат:» и «Статистика:»); null, если результата в сообщении нет. */
+export function parseCaptResult(parsed: ParsedCaptMessage): ParsedCaptResult | null {
+  const result = parsed.fields["Результат"]?.trim();
+  if (!result) return null;
+  const winner = result.match(/^Побед[аыу]\s+(.+)$/iu)?.[1]?.trim() || null;
+  const statsUrl = (parsed.fields["Статистика"] ?? "").match(/https?:\/\/[^\s)\]>]+/)?.[0] ?? null;
+  return { result, winner, statsUrl };
 }
 
 /**

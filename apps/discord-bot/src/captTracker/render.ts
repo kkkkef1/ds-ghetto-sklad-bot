@@ -46,6 +46,12 @@ export interface BuildCaptContentOptions {
   square?: string | null;
   /** True once this capt has been rolled back via the button. */
   canceled?: boolean;
+  /** Победитель из второго сообщения («Победа X»). */
+  winner?: string | null;
+  /** Итог, если это не победа (ничья и т. п.): показывается как есть. */
+  result?: string | null;
+  /** Ссылка на статистику: номер забива становится кликабельным. */
+  statsUrl?: string | null;
 }
 
 /**
@@ -54,7 +60,7 @@ export interface BuildCaptContentOptions {
  * (and stays, with the corrected numbers, if someone still is).
  */
 export function buildCaptContent(opts: BuildCaptContentOptions): string {
-  const { attacker, defender, dayCounts, pingRoleId, canceled, captNumber, square } = opts;
+  const { attacker, defender, dayCounts, pingRoleId, canceled, captNumber, square, winner, result, statsUrl } = opts;
 
   const lines: string[] = [];
   lines.push(DIVIDER);
@@ -63,8 +69,11 @@ export function buildCaptContent(opts: BuildCaptContentOptions): string {
       ? `❌ **Капт отменён:**  ${attacker}  ${ATTACK_EMOJI}  vs  ${DEFENSE_EMOJI}  ${defender}`
       : `${attacker}  ${ATTACK_EMOJI}  vs  ${DEFENSE_EMOJI}  ${defender}`
   );
-  if (captNumber) lines.push(`**Номер забива:** ${captNumber}`);
+  // Когда пришло второе сообщение, номер забива становится ссылкой на статистику боя.
+  if (captNumber) lines.push(`**Номер забива:** ${statsUrl ? `[${captNumber}](${statsUrl})` : captNumber}`);
   if (square) lines.push(`**Квадрат:** ${square}`);
+  if (winner) lines.push(`**Победитель:** ${winner}`);
+  else if (result) lines.push(`**Результат:** ${result}`);
   lines.push(DIVIDER);
   lines.push("");
   lines.push("**Сводка за день:**");

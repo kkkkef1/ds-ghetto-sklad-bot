@@ -1,6 +1,6 @@
 // ===================== MIRRORING TO BOTH SERVERS =====================
 
-import type { ButtonInteraction, Client, TextChannel } from "discord.js";
+import { MessageFlags, type ButtonInteraction, type Client, type TextChannel } from "discord.js";
 import { buildCancelRow, buildCaptContent } from "./render.js";
 import { attachMirror, cancelCapt, getDayCounts, getDestination, getDestinations, getRecord, type CaptRecord } from "./store.js";
 
@@ -12,7 +12,8 @@ export async function publishCapt(
   defender: string,
   dayKey: string,
   captNumber: string | null = null,
-  square: string | null = null
+  square: string | null = null,
+  result: { winner: string | null; result: string | null; statsUrl: string | null } | null = null
 ): Promise<void> {
   const dayCounts = getDayCounts(dayKey);
 
@@ -24,10 +25,12 @@ export async function publishCapt(
         continue;
       }
 
-      const content = buildCaptContent({ attacker, defender, dayCounts, pingRoleId: destination.pingRoleId, captNumber, square });
+      const content = buildCaptContent({ attacker, defender, dayCounts, pingRoleId: destination.pingRoleId, captNumber, square, winner: result?.winner, result: result?.result, statsUrl: result?.statsUrl });
       const message = await (channel as TextChannel).send({
         content,
         components: [buildCancelRow(recordId)],
+        // Ссылка на статистику спрятана в номере забива: сайт-превью под сообщением не нужно.
+        ...(result?.statsUrl ? { flags: MessageFlags.SuppressEmbeds } : {}),
         allowedMentions: { roles: destination.pingRoleId ? [destination.pingRoleId] : [] },
       });
 
@@ -114,7 +117,7 @@ async function editWithRetry(
   client: Client,
   channelId: string,
   messageId: string,
-  payload: { content: string; components: ReturnType<typeof buildCancelRow>[] }
+  payload: { content: string; components: ReturnType<typeof buildCancelRow>[]; flags?: MessageFlags.SuppressEmbeds }
 ): Promise<boolean> {
   for (let i = 0; i < EDIT_RETRY_DELAYS_MS.length; i++) {
     if (EDIT_RETRY_DELAYS_MS[i] > 0) await sleep(EDIT_RETRY_DELAYS_MS[i]);
@@ -167,10 +170,14 @@ export async function refreshCaptMessages(
         canceled: record.canceled,
         captNumber: record.captNumber,
         square: record.square ?? null,
+        winner: record.winner ?? null,
+        result: record.result ?? null,
+        statsUrl: record.statsUrl ?? null,
       });
       const ok = await editWithRetry(client, target.channelId, target.messageId, {
         content,
         components: [buildCancelRow(record.id, record.canceled)],
+        ...(record.statsUrl ? { flags: MessageFlags.SuppressEmbeds } : {}),
       });
       if (!ok) console.error(`[captTracker] Не удалось обновить сообщение ${target.messageId} после всех попыток.`);
     })
