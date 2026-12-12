@@ -1,7 +1,7 @@
 // ===================== /twink — ПРОВЕРКА ТВИНКОВ ФРАКЦИЙ =====================
 //
 // Настройки и ручное управление автопроверкой твинков. Доступ — как у /sklad:
-// создатель и модераторы, только на главном сервере. Канал результатов можно указать
+// создатель и модераторы, на любом сервере, где есть бот. Канал результатов можно указать
 // на любом сервере, где есть бот (по ID/ссылке). Список проверяемых фракций общий со
 // складом (/factions).
 
@@ -16,8 +16,8 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { parseTime } from "../activity/time.js";
+import { openPanel } from "../panel/core.js";
 import { parseIds } from "../activity/util.js";
-import { MAIN_GUILD_ID } from "../captTracker/config.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
 import { siteLockInfo } from "../warehouse/siteLock.js";
 import { getFactions, KNOWN_FACTIONS } from "../warehouse/store.js";
@@ -38,7 +38,7 @@ import {
 } from "../twink/store.js";
 
 const factionChoices = KNOWN_FACTIONS.map((f) => ({ name: f.name, value: f.code }));
-const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+export const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 const WEEKDAY_ALIASES: Record<string, number> = {
   вс: 0, воскресенье: 0, sun: 0,
   пн: 1, понедельник: 1, mon: 1,
@@ -53,6 +53,7 @@ export const data = new SlashCommandBuilder()
   .setName("twink")
   .setDescription("Автопроверка твинков во фракциях")
   .setDMPermission(false)
+  .addSubcommand((sc) => sc.setName("panel").setDescription("Открыть панель настроек твинков с кнопками"))
   .addSubcommand((sc) => sc.setName("status").setDescription("Настройки, ход проверки и ближайший запуск"))
   .addSubcommand((sc) =>
     sc
@@ -134,7 +135,7 @@ export const data = new SlashCommandBuilder()
       )
   );
 
-function parseDays(input: string): number[] | null {
+export function parseDays(input: string): number[] | null {
   const tokens = input.toLowerCase().split(/[\s,;]+/).filter(Boolean);
   if (!tokens.length) return null;
   const result = new Set<number>();
@@ -146,10 +147,10 @@ function parseDays(input: string): number[] | null {
   return [...result].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)); // с понедельника
 }
 
-const fmtDays = (days: number[]): string => days.map((d) => WEEKDAYS[d]).join(", ");
-const fmtTime = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+export const fmtDays = (days: number[]): string => days.map((d) => WEEKDAYS[d]).join(", ");
+export const fmtTime = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-function renderStatus(): string {
+export function renderStatus(): string {
   const s = getSettings();
   const next = nextPublish(Date.now());
   const lock = siteLockInfo();
@@ -174,10 +175,6 @@ function renderStatus(): string {
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const reply = (content: string) => interaction.reply({ content, ephemeral: true, allowedMentions: { parse: [] } });
 
-  if (interaction.guildId !== MAIN_GUILD_ID) {
-    await reply("Настройки доступны только на главном сервере.");
-    return;
-  }
   if (!isCreatorOrModerator(interaction.user.id)) {
     await reply("Эта команда доступна только создателю и модераторам.");
     return;
@@ -203,6 +200,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   }
 
   switch (sub) {
+    case "panel":
+      return void (await openPanel("tw", interaction));
     case "status":
       return void (await reply(renderStatus()));
 

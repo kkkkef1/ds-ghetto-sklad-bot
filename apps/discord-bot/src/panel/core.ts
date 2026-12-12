@@ -13,12 +13,18 @@ import type {
   ChatInputCommandInteraction,
   Interaction,
   ModalSubmitInteraction,
+  RoleSelectMenuInteraction,
   StringSelectMenuInteraction,
 } from "discord.js";
 
 export const PANEL_PREFIX = "pn:";
 
-export type PanelInteraction = ButtonInteraction | StringSelectMenuInteraction | ChannelSelectMenuInteraction | ModalSubmitInteraction;
+export type PanelInteraction =
+  | ButtonInteraction
+  | StringSelectMenuInteraction
+  | ChannelSelectMenuInteraction
+  | RoleSelectMenuInteraction
+  | ModalSubmitInteraction;
 
 export interface Panel {
   /** Короткий код панели в customId («sk» — склад). */
@@ -53,7 +59,7 @@ export async function openPanel(panelId: string, interaction: ChatInputCommandIn
 /** Не type guard намеренно: иначе TypeScript решит, что остальные кнопки бота сюда не попадают. */
 export function isPanelInteraction(interaction: Interaction): boolean {
   return (
-    (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isChannelSelectMenu() || interaction.isModalSubmit()) &&
+    (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isChannelSelectMenu() || interaction.isRoleSelectMenu() || interaction.isModalSubmit()) &&
     interaction.customId.startsWith(PANEL_PREFIX)
   );
 }

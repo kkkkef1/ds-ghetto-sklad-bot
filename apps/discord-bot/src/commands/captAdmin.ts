@@ -8,6 +8,7 @@ import {
   type Guild,
 } from "discord.js";
 import { confirmAction, respond } from "../confirm.js";
+import { openPanel } from "../panel/core.js";
 import { CREATOR_ID, DAILY_ATTACK_DEFENSE_LIMIT, MAIN_GUILD_ID } from "../captTracker/config.js";
 import { dayKeyFromDate, dayKeyFromDateString } from "../captTracker/parser.js";
 import { buildSummaryContent } from "../captTracker/render.js";
@@ -36,6 +37,7 @@ export const data = new SlashCommandBuilder()
   .addSubcommand((sc) =>
     sc.setName("summary").setDescription("Сводка каптов за сегодня (доступна всем)")
   )
+  .addSubcommand((sc) => sc.setName("panel").setDescription("Открыть панель настроек каптов с кнопками"))
   .addSubcommand((sc) =>
     sc.setName("settings").setDescription("Текущие настройки: источник, каналы и роли по серверам, модераторы")
   )
@@ -132,11 +134,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     return;
   }
 
-  // Всё остальное — серьёзные настройки: только с главного сервера и только для своих.
-  if (interaction.guildId !== MAIN_GUILD_ID) {
-    await reply("Настройки доступны только на главном сервере.");
-    return;
-  }
+  // Всё остальное — серьёзные настройки: только для своих (на любом сервере, где есть бот).
   if (sub === "moderator") {
     if (interaction.user.id !== CREATOR_ID) {
       await reply("Список модераторов меняет только создатель бота.");
@@ -144,6 +142,11 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     }
   } else if (!isCreatorOrModerator(interaction.user.id)) {
     await reply("Эта команда доступна только создателю и модераторам.");
+    return;
+  }
+
+  if (sub === "panel") {
+    await openPanel("cp", interaction);
     return;
   }
 

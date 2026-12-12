@@ -6,6 +6,7 @@ import {
   type Guild,
 } from "discord.js";
 import { confirmAction, respond } from "../confirm.js";
+import { openPanel } from "../panel/core.js";
 import { isCreatorOrModerator } from "../access.js";
 import { cancelOccurrence, startTimesFor } from "../activity/service.js";
 import {
@@ -38,6 +39,7 @@ export const data = new SlashCommandBuilder()
   .setName("mp")
   .setDescription("МП: расписание мероприятий и настройки активити")
   .setDMPermission(false)
+  .addSubcommand((sc) => sc.setName("panel").setDescription("Открыть панель МП с кнопками"))
   .addSubcommand((sc) =>
     sc
       .setName("settings")
@@ -199,6 +201,11 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   /** Сервер, с которым работаем: указанный или текущий. */
   const targetGuild = (): Promise<Guild | null> =>
     fetchGuild(interaction, interaction.options.getString("server") ?? interaction.guildId ?? "");
+
+  if (sub === "panel") {
+    await openPanel("mp", interaction);
+    return;
+  }
 
   // ---------- настройки сервера ----------
 

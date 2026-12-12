@@ -17,6 +17,7 @@ import * as factions from "./commands/factions.js";
 import * as autosliv from "./commands/autosliv.js";
 import * as autoslivReset from "./commands/autoslivReset.js";
 import * as autoslivSwitch from "./commands/autoslivSwitch.js";
+import * as autoslivAdmin from "./commands/autoslivAdmin.js";
 
 const commands = [
   startSession.data.toJSON(),
@@ -36,6 +37,7 @@ const commands = [
   autosliv.data.toJSON(),
   autoslivReset.data.toJSON(),
   autoslivSwitch.data.toJSON(),
+  autoslivAdmin.data.toJSON(),
 ];
 
 /**

@@ -11,6 +11,7 @@ import {
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
   type ChannelSelectMenuInteraction,
+  type RoleSelectMenuInteraction,
 } from "discord.js";
 
 /** Экран панели: текст сообщения и ряды компонентов. */
@@ -65,7 +66,7 @@ export function buildModal(customId: string, title: string, fields: FieldSpec[])
   return modal;
 }
 
-type Updatable = ButtonInteraction | StringSelectMenuInteraction | ChannelSelectMenuInteraction | ModalSubmitInteraction;
+type Updatable = ButtonInteraction | StringSelectMenuInteraction | ChannelSelectMenuInteraction | RoleSelectMenuInteraction | ModalSubmitInteraction;
 
 /** Перерисовывает сообщение с панелью. Для окна, открытого не с панели, отправляет экран новым скрытым сообщением. */
 export async function show(interaction: Updatable, screen: Screen): Promise<void> {

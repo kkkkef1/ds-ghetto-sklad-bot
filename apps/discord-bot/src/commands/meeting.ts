@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction } from "discord.js";
 import { canManageServer } from "../access.js";
+import { openPanel } from "../panel/core.js";
 import { confirmAction, respond } from "../confirm.js";
 import { cancelOccurrence, createMeeting } from "../activity/service.js";
 import { getGuildSettings, getOccurrence, listOccurrences } from "../activity/store.js";
@@ -25,7 +26,8 @@ export const data = new SlashCommandBuilder()
         o.setName("meeting").setDescription("Собрание (выберите из подсказок)").setRequired(true).setAutocomplete(true)
       )
   )
-  .addSubcommand((sc) => sc.setName("list").setDescription("Предстоящие собрания на этом сервере"));
+  .addSubcommand((sc) => sc.setName("list").setDescription("Предстоящие собрания на этом сервере"))
+  .addSubcommand((sc) => sc.setName("panel").setDescription("Открыть панель собраний с кнопками"));
 
 function upcomingMeetings(guildId: string) {
   const now = Date.now();
@@ -57,6 +59,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const noPing = { parse: [] as never[] };
 
   if (sub === "register") return registerMeeting(interaction);
+  if (sub === "panel") return openPanel("mt", interaction);
 
   // Список собраний открыт всем; регистрировать и отменять — админы сервера, модераторы и создатель.
   if (sub !== "list" && !(await canManageServer(interaction))) {

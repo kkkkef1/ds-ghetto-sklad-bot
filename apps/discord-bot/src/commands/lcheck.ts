@@ -2,7 +2,7 @@
 //
 // Раз в сутки (по умолчанию в 00:10 МСК) бот читает логи действующих фракций за вчера и присылает сводку:
 // участие в ПВП-мероприятиях и действия, где в причине повышения/увольнения/отдела есть оскорбления.
-// Доступ — как у /sklad: создатель и модераторы, только на главном сервере.
+// Доступ: создатель и модераторы, на любом сервере, где есть бот.
 // Фракции общие со складом и твинками (/factions).
 
 import {
@@ -14,7 +14,6 @@ import {
 } from "discord.js";
 import { addDaysToKey, formatDateKey, mskDateKey, parseDateInput, parseTime } from "../activity/time.js";
 import { parseIds } from "../activity/util.js";
-import { MAIN_GUILD_ID } from "../captTracker/config.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
 import { isLogCheckRunning, LC_BUILD_ID, summarize } from "../logcheck/runner.js";
 import { buildWeeklyFor, runDay, runWeek } from "../logcheck/scheduler.js";
@@ -36,6 +35,7 @@ import {
 } from "../logcheck/store.js";
 import { normalizeWordInput } from "../logcheck/words.js";
 import { confirmAction, respond } from "../confirm.js";
+import { openPanel } from "../panel/core.js";
 import { ClientIO } from "../warehouse/discordIO.js";
 import { siteLockInfo } from "../warehouse/siteLock.js";
 import { ownerId } from "../warehouse/scheduler.js";
@@ -51,6 +51,7 @@ export const data = new SlashCommandBuilder()
   .setName("lcheck")
   .setDescription("Проверка логов за сутки: ПВП-участие и оскорбления в причинах")
   .setDMPermission(false)
+  .addSubcommand((sc) => sc.setName("panel").setDescription("Открыть панель настроек проверки логов с кнопками"))
   .addSubcommand((sc) => sc.setName("status").setDescription("Настройки и результат последней проверки"))
   .addSubcommand((sc) =>
     sc
@@ -126,11 +127,11 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
   await interaction.respond(choices);
 }
 
-function minuteLabel(minute: number): string {
+export function minuteLabel(minute: number): string {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
 
-function renderStatus(): string {
+export function renderStatus(): string {
   const s = getSettings();
   const words = getWords();
   const lock = siteLockInfo();
@@ -159,10 +160,6 @@ async function safeFollowUp(interaction: ChatInputCommandInteraction, options: P
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const reply = (content: string) => interaction.reply({ content, ephemeral: true, allowedMentions: { parse: [] } });
 
-  if (interaction.guildId !== MAIN_GUILD_ID) {
-    await reply("Настройки доступны только на главном сервере.");
-    return;
-  }
   if (!isCreatorOrModerator(interaction.user.id)) {
     await reply("Эта команда доступна только создателю и модераторам.");
     return;
@@ -203,6 +200,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   }
 
   switch (sub) {
+    case "panel":
+      return void (await openPanel("lc", interaction));
     case "status":
       return void (await reply(renderStatus()));
     case "channel": {

@@ -12,7 +12,7 @@ import { getSettings, markCheckedUntil, setLastRunSummary } from "../warehouse/s
 export type RunInteraction = ButtonInteraction | ModalSubmitInteraction;
 
 /** Токен ответа живёт 15 минут, а вход на сайт может ждать код дольше — тогда ответ просто не дойдёт, это не ошибка. */
-async function safeFollowUp(i: RunInteraction, options: Parameters<RunInteraction["followUp"]>[0]): Promise<void> {
+export async function safeFollowUp(i: RunInteraction, options: Parameters<RunInteraction["followUp"]>[0]): Promise<void> {
   try {
     await i.followUp(options);
   } catch (err) {
