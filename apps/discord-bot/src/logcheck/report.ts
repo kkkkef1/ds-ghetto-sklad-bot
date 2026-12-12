@@ -13,6 +13,7 @@
 //   > Families: чисто ✅
 
 import { formatDateKey } from "../activity/time.js";
+import type { SupplyKind } from "./parse.js";
 
 export interface Finding {
   /** Строка лога как на сайте («1452 Ник [ID] Bloods Увольняет … 20.11.2026, 21:34:09»). */
@@ -47,6 +48,10 @@ export interface FactionResult {
   gw: { wins: number; graffiti: number; money: number };
   /** Ограбления: число строк «Грабит человека» и ID уникальных игроков. */
   robbery: { count: number; players: Set<string> };
+  /** Оборона поезда: ID уникальных защитников, доставки украденного груза и ящики в них. */
+  train: { players: Set<string>; deliveries: number; crates: number };
+  /** Поставки по видам: ID уникальных игроков (участвовали или разгружали), число разгрузок и штук в них. */
+  supply: Record<SupplyKind, { players: Set<string>; unloads: number; qty: number }>;
   findings: Finding[];
   /** Событие («война за ресурсы») → ID вошедших персонажей (уникальные). */
   pvp: Map<string, Set<string>>;
@@ -83,6 +88,22 @@ export const MARKET_TITLE = "Захват черного рынка — учас
 export const GUNSHOP_TITLE = "Ган-шоп — разгрузки";
 export const GW_TITLE = "Graffiti War — победы";
 export const ROBBERY_TITLE = "Ограбления человека";
+export const TRAIN_TITLE = "Оборона поезда";
+export const SUPPLY_TITLES: Record<SupplyKind, string> = {
+  mats: "Поставка материалов — участвовало",
+  analg: "Поставка анальгетиков — участвовало",
+  meds: "Поставка аптечек — участвовало",
+  other: "Прочие поставки — участвовало",
+};
+
+/** Пустые счётчики поезда и поставок для новой фракции. */
+export function emptyTrain(): FactionResult["train"] {
+  return { players: new Set(), deliveries: 0, crates: 0 };
+}
+export function emptySupply(): FactionResult["supply"] {
+  const one = () => ({ players: new Set<string>(), unloads: 0, qty: 0 });
+  return { mats: one(), analg: one(), meds: one(), other: one() };
+}
 
 /** 5000 → «5 000». */
 export const fmtNum = (n: number): string => n.toLocaleString("ru-RU").replace(/\u00a0/g, " ");
@@ -101,7 +122,23 @@ function extraSections(results: FactionResult[]): string[] {
   return [
     block(GUNSHOP_TITLE, (r) => r.gunshop.unloads > 0, (r) => (r.gunshop.unloads ? `${r.gunshop.unloads} (${fmtNum(r.gunshop.materials)} мат.)` : "0")),
     block(GW_TITLE, (r) => r.gw.wins > 0, (r) => (r.gw.wins ? `${r.gw.wins} (${fmtNum(r.gw.graffiti)} граффити, ${fmtNum(r.gw.money)}$)` : "0")),
-    block(ROBBERY_TITLE, (r) => r.robbery.count > 0, (r) => (r.robbery.count ? `${r.robbery.count} (игроков: ${r.robbery.players.size})` : "0")),
+    block(ROBBERY_TITLE, (r) => r.robbery.count > 0, (r) => (r.robbery.count ? `${r.robbery.count} (Уникальных грабителей: ${r.robbery.players.size})` : "0")),
+    // Один блок: доставки груза (и ящики в них) и уникальные игроки, участвовавшие в обороне.
+    block(
+      TRAIN_TITLE,
+      (r) => r.train.players.size > 0 || r.train.deliveries > 0,
+      (r) => (r.train.players.size || r.train.deliveries ? `${r.train.deliveries} (${fmtNum(r.train.crates)} ящ) | (игроков: ${r.train.players.size})` : "0")
+    ),
+    ...(["mats", "analg", "meds", "other"] as SupplyKind[]).map((kind) =>
+      block(
+        SUPPLY_TITLES[kind],
+        (r) => r.supply[kind].players.size > 0 || r.supply[kind].unloads > 0,
+        (r) => {
+          const s = r.supply[kind];
+          return s.unloads ? `${s.players.size} (разгрузок: ${s.unloads}, ${fmtNum(s.qty)} шт.)` : String(s.players.size);
+        }
+      )
+    ),
   ].filter((s): s is string => s !== null);
 }
 

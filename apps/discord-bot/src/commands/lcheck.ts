@@ -143,7 +143,8 @@ function renderRecording(): string {
   const r = historyRange();
   if (!r.first) return `Запись для /lcheck period: пока пусто (итоги копятся с первой проверки, хранится до ${r.keepDays} суток)`;
   const ext = r.firstExt ? `ган-шоп, GW, ограбления — с ${formatDateKey(r.firstExt)}` : "ган-шоп, GW, ограбления — после первой проверки";
-  return `Запись для /lcheck period: войны, ВЗХ, черный рынок — с ${formatDateKey(r.first)}; ${ext}; суток в базе: ${r.days} (хранится до ${r.keepDays})`;
+  const ext2 = r.firstExt2 ? `оборона поезда, поставки — с ${formatDateKey(r.firstExt2)}` : "оборона поезда, поставки — после первой проверки";
+  return `Запись для /lcheck period: войны, ВЗХ, черный рынок — с ${formatDateKey(r.first)}; ${ext}; ${ext2}; суток в базе: ${r.days} (хранится до ${r.keepDays})`;
 }
 
 export function minuteLabel(minute: number): string {

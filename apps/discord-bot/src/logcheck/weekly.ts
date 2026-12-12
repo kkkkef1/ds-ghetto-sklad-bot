@@ -19,7 +19,7 @@
 
 import { addDaysToKey, formatDateKey } from "../activity/time.js";
 import { chunkParts, fmtNum, shortFactionName } from "./report.js";
-import type { DayStats } from "./store.js";
+import type { DayStats, FactionDay } from "./store.js";
 
 export interface WeeklyFaction {
   code: string;
@@ -55,11 +55,16 @@ export function plural(n: number, forms: [string, string, string]): string {
   return forms[2];
 }
 
-export type Kind = "wars" | "hummers" | "market" | "gunshop" | "gw" | "robbery";
-export const ALL_KINDS: Kind[] = ["wars", "hummers", "market", "gunshop", "gw", "robbery"];
+export type Kind = "wars" | "hummers" | "market" | "gunshop" | "gw" | "robbery" | "train" | "supMats" | "supAnalg" | "supMeds" | "supOther";
+export const ALL_KINDS: Kind[] = ["wars", "hummers", "market", "gunshop", "gw", "robbery", "train", "supMats", "supAnalg", "supMeds", "supOther"];
+
+/** С какой версии показатель записывается: ext — ган-шоп, GW, ограбления; ext2 — оборона поезда и поставки. */
+export type ExtFlag = "ext" | "ext2";
 
 export interface Extra {
-  field: "gunshopMats" | "gwGraffiti" | "gwMoney";
+  /** Уникальный ключ суммы (по нему копится итог). */
+  id: string;
+  get: (d: FactionDay) => number;
   suffix: string;
   /** Суффикс без пробела («$»). */
   tight?: boolean;
@@ -73,60 +78,110 @@ export interface KindSpec {
   forms: [string, string, string];
   /** Не меньше стольких единиц разницы для стрелки. */
   minAbs: number;
+  /** Основное число показателя за сутки (для войн считается отдельно — по событиям). */
+  main?: (d: FactionDay) => number;
+  /** Был ли показатель в этот день у фракции, если это не то же, что main > 0 (оборона поезда: бывают только доставки без защитников). */
+  heldBy?: (d: FactionDay) => boolean;
   /** Дополнительные суммы рядом с основным числом (материалы, граффити, деньги). В недельной берётся только первая. */
   extras?: Extra[];
   /** Стрелки не ставим (победы в GW зависят от соперников, а не от активности фракции). */
   noArrow?: boolean;
-  /** Показатель записывается только с даты обновления (флаг ext в итогах суток). */
-  needsExt?: boolean;
+  /** Показатель записывается только с даты обновления (флаг в итогах суток). */
+  needs?: ExtFlag;
 }
+
+const supplySpec = (kind: Kind, key: "mats" | "analg" | "meds" | "other", title: string, longTitle: string): KindSpec => ({
+  kind,
+  title,
+  longTitle,
+  forms: ["участие", "участия", "участий"],
+  minAbs: 3,
+  needs: "ext2",
+  main: (d) => d.sup?.[key]?.p ?? 0,
+  extras: [
+    { id: `${kind}Unl`, get: (d) => d.sup?.[key]?.u ?? 0, suffix: "разгр." },
+    { id: `${kind}Qty`, get: (d) => d.sup?.[key]?.q ?? 0, suffix: "шт." },
+  ],
+});
 
 export const KINDS: KindSpec[] = [
   { kind: "wars", title: "ПВП-войны", longTitle: "ПВП-войны", forms: ["участие", "участия", "участий"], minAbs: 3 },
-  { kind: "hummers", title: "ВЗХ", longTitle: "ВЗХ", forms: ["хаммер", "хаммера", "хаммеров"], minAbs: 2 },
-  { kind: "market", title: "Черный рынок", longTitle: "Черный рынок", forms: ["участие", "участия", "участий"], minAbs: 3 },
-  { kind: "gunshop", title: "Ган-шоп", longTitle: "Ган-шоп", forms: ["разгрузка", "разгрузки", "разгрузок"], minAbs: 3, needsExt: true, extras: [{ field: "gunshopMats", suffix: "мат." }] },
-  { kind: "gw", title: "GW", longTitle: "Graffiti War", forms: ["победа", "победы", "побед"], minAbs: 3, needsExt: true, noArrow: true, extras: [{ field: "gwGraffiti", suffix: "граффити" }, { field: "gwMoney", suffix: "$", tight: true }] },
-  { kind: "robbery", title: "Ограбления", longTitle: "Ограбления человека", forms: ["ограбление", "ограбления", "ограблений"], minAbs: 5, needsExt: true },
+  { kind: "hummers", title: "ВЗХ", longTitle: "ВЗХ", forms: ["хаммер", "хаммера", "хаммеров"], minAbs: 2, main: (d) => d.hummers ?? 0 },
+  { kind: "market", title: "Черный рынок", longTitle: "Черный рынок", forms: ["участие", "участия", "участий"], minAbs: 3, main: (d) => d.market ?? 0 },
+  { kind: "gunshop", title: "Ган-шоп", longTitle: "Ган-шоп", forms: ["разгрузка", "разгрузки", "разгрузок"], minAbs: 3, needs: "ext", main: (d) => d.gunshop ?? 0, extras: [{ id: "gunshopMats", get: (d) => d.gunshopMats ?? 0, suffix: "мат." }] },
+  {
+    kind: "gw",
+    title: "GW",
+    longTitle: "Graffiti War",
+    forms: ["победа", "победы", "побед"],
+    minAbs: 3,
+    needs: "ext",
+    noArrow: true,
+    main: (d) => d.gw ?? 0,
+    extras: [
+      { id: "gwGraffiti", get: (d) => d.gwGraffiti ?? 0, suffix: "граффити" },
+      { id: "gwMoney", get: (d) => d.gwMoney ?? 0, suffix: "$", tight: true },
+    ],
+  },
+  { kind: "robbery", title: "Ограбления", longTitle: "Ограбления человека", forms: ["ограбление", "ограбления", "ограблений"], minAbs: 5, needs: "ext", main: (d) => d.robbery ?? 0 },
+  {
+    kind: "train",
+    title: "Оборона поезда",
+    longTitle: "Оборона поезда",
+    forms: ["участие", "участия", "участий"],
+    minAbs: 3,
+    needs: "ext2",
+    main: (d) => d.train?.p ?? 0,
+    heldBy: (d) => (d.train?.p ?? 0) > 0 || (d.train?.d ?? 0) > 0,
+    extras: [
+      { id: "trainDeliveries", get: (d) => d.train?.d ?? 0, suffix: "дост." },
+      { id: "trainCrates", get: (d) => d.train?.c ?? 0, suffix: "ящ." },
+    ],
+  },
+  supplySpec("supMats", "mats", "Поставки материалов", "Поставки материалов"),
+  supplySpec("supAnalg", "analg", "Поставки анальгетиков", "Поставки анальгетиков"),
+  supplySpec("supMeds", "meds", "Поставки аптечек", "Поставки аптечек"),
+  supplySpec("supOther", "other", "Прочие поставки", "Прочие поставки"),
 ];
 
 export const NEW_KINDS_LABEL = "Ган-шоп, GW и ограбления";
+export const NEW_KINDS2_LABEL = "Оборона поезда и поставки";
+export const extLabel = (flag: ExtFlag): string => (flag === "ext" ? NEW_KINDS_LABEL : NEW_KINDS2_LABEL);
 
 export interface Aggregate {
   /** Сколько суток из запрошенных есть в истории. */
   daysWithData: number;
-  /** Из них суток, где записаны новые показатели (ган-шоп, GW, ограбления). */
-  extDays: number;
+  /** Из них суток, где записаны новые показатели (по версиям: ext — ган-шоп, GW, ограбления; ext2 — поезд и поставки). */
+  extDays: Record<ExtFlag, number>;
   /** Суток, где хотя бы одна фракция помечена «данные неполные». */
   incompleteDays: number;
   /** Сколько «мероприятий» каждого типа было (дни-события для войн, дни проведения для остальных). */
   events: Record<Kind, number>;
   /** тип → код фракции → сумма по имеющимся суткам. */
   totals: Record<Kind, Map<string, number>>;
-  /** поле дополнительной суммы → код фракции → сумма. */
-  extras: Record<Extra["field"], Map<string, number>>;
+  /** ключ дополнительной суммы → код фракции → сумма. */
+  extras: Record<string, Map<string, number>>;
 }
-
-const FIELD: Record<Exclude<Kind, "wars">, "hummers" | "market" | "gunshop" | "gw" | "robbery"> = { hummers: "hummers", market: "market", gunshop: "gunshop", gw: "gw", robbery: "robbery" };
 
 /** Складывает итоги за любой набор суток. */
 export function aggregateDays(days: string[], history: Readonly<Record<string, DayStats>>, factions: WeeklyFaction[]): Aggregate {
   const totals = () => Object.fromEntries(ALL_KINDS.map((k) => [k, new Map<string, number>(factions.map((f) => [f.code, 0]))])) as Record<Kind, Map<string, number>>;
   const agg: Aggregate = {
     daysWithData: 0,
-    extDays: 0,
+    extDays: { ext: 0, ext2: 0 },
     incompleteDays: 0,
-    events: { wars: 0, hummers: 0, market: 0, gunshop: 0, gw: 0, robbery: 0 },
+    events: Object.fromEntries(ALL_KINDS.map((k) => [k, 0])) as Record<Kind, number>,
     totals: totals(),
-    extras: { gunshopMats: new Map(), gwGraffiti: new Map(), gwMoney: new Map() },
+    extras: {},
   };
-  for (const map of Object.values(agg.extras)) for (const f of factions) map.set(f.code, 0);
+  for (const spec of KINDS) for (const extra of spec.extras ?? []) agg.extras[extra.id] = new Map(factions.map((f) => [f.code, 0]));
 
   for (const date of days) {
     const day = history[date];
     if (!day) continue;
     agg.daysWithData++;
-    if (factions.some((f) => day[f.code]?.ext)) agg.extDays++;
+    if (factions.some((f) => day[f.code]?.ext)) agg.extDays.ext++;
+    if (factions.some((f) => day[f.code]?.ext2)) agg.extDays.ext2++;
     if (factions.some((f) => day[f.code]?.incomplete)) agg.incompleteDays++;
 
     // Войны: событие-день на каждое мероприятие (в день бывает не больше нескольких), игроки суммируются по фракциям.
@@ -140,14 +195,20 @@ export function aggregateDays(days: string[], history: Readonly<Record<string, D
 
     // Остальные типы: день проведения — когда хотя бы одна фракция дала число > 0. ВЗХ — ещё и когда он был,
     // но все хаммеры забрали другие (отметка vzh).
-    for (const kind of ALL_KINDS.filter((k): k is Exclude<Kind, "wars"> => k !== "wars")) {
-      const field = FIELD[kind];
-      const held = factions.some((f) => (day[f.code]?.[field] ?? 0) > 0 || (kind === "hummers" && day[f.code]?.vzh));
+    for (const spec of KINDS) {
+      if (!spec.main) continue;
+      const main = spec.main;
+      const held = factions.some((f) => {
+        const d = day[f.code];
+        return !!d && (main(d) > 0 || (spec.heldBy?.(d) ?? false) || (spec.kind === "hummers" && d.vzh));
+      });
       if (!held) continue;
-      agg.events[kind]++;
-      for (const f of factions) agg.totals[kind].set(f.code, (agg.totals[kind].get(f.code) ?? 0) + (day[f.code]?.[field] ?? 0));
-      for (const extra of KINDS.find((k) => k.kind === kind)?.extras ?? []) {
-        for (const f of factions) agg.extras[extra.field].set(f.code, (agg.extras[extra.field].get(f.code) ?? 0) + (day[f.code]?.[extra.field] ?? 0));
+      agg.events[spec.kind]++;
+      for (const f of factions) {
+        const d = day[f.code];
+        if (!d) continue;
+        agg.totals[spec.kind].set(f.code, (agg.totals[spec.kind].get(f.code) ?? 0) + main(d));
+        for (const extra of spec.extras ?? []) agg.extras[extra.id].set(f.code, (agg.extras[extra.id].get(f.code) ?? 0) + extra.get(d));
       }
     }
   }
@@ -160,7 +221,7 @@ const aggregate = (start: string, history: Readonly<Record<string, DayStats>>, f
 export function kindValue(k: KindSpec, agg: Aggregate, code: string, onlyFirstExtra = false): string {
   const cur = agg.totals[k.kind].get(code) ?? 0;
   const extras = (k.extras ?? []).slice(0, onlyFirstExtra ? 1 : undefined).flatMap((e) => {
-    const v = agg.extras[e.field].get(code) ?? 0;
+    const v = agg.extras[e.id]?.get(code) ?? 0;
     return v ? [` · ${fmtNum(v)}${e.tight ? "" : " "}${e.suffix}`] : [];
   });
   return `${cur} ${plural(cur, k.forms)}${extras.join("")}`;
@@ -197,7 +258,7 @@ export function buildWeekly(weekStart: string, history: Readonly<Record<string, 
   const hasPrev = prev.daysWithData > 0;
   const sameCoverage = now.daysWithData === prev.daysWithData;
   let arrowsSuppressed = false;
-  let newKindsNoPrev = false;
+  const noPrev = new Set<ExtFlag>();
 
   const parts: { text: string; sep: string }[] = [{ text: title, sep: "" }];
   for (const f of factions) {
@@ -207,12 +268,12 @@ export function buildWeekly(weekStart: string, history: Readonly<Record<string, 
       const base = `${k.title}: ${kindValue(k, now, f.code, true)}`;
       if (!hasPrev) return `> ${base}`;
       // Новые показатели на прошлой неделе могли не записываться: «было 0» было бы неправдой.
-      if (k.needsExt && prev.extDays < prev.daysWithData) {
-        newKindsNoPrev = true;
+      if (k.needs && prev.extDays[k.needs] < prev.daysWithData) {
+        noPrev.add(k.needs);
         return `> ${base}`;
       }
       // Честное сравнение: суток данных (и суток новых показателей) и мероприятий этого типа поровну на обеих неделях.
-      const comparable = !k.noArrow && sameCoverage && (!k.needsExt || now.extDays === prev.extDays) && now.events[k.kind] === prev.events[k.kind];
+      const comparable = !k.noArrow && sameCoverage && (!k.needs || now.extDays[k.needs] === prev.extDays[k.needs]) && now.events[k.kind] === prev.events[k.kind];
       if (!comparable && !k.noArrow) arrowsSuppressed = true;
       return `> ${base} (было ${before})${comparable ? arrow(cur, before, k.minAbs) : ""}`;
     });
@@ -222,11 +283,13 @@ export function buildWeekly(weekStart: string, history: Readonly<Record<string, 
   parts.push({ text: "-# 📈 / 📉 — изменение больше чем на четверть к прошлой неделе. «Участие» — один игрок на одном мероприятии. У GW стрелок нет: победы зависят от соперников.", sep: "\n\n" });
   const notes: string[] = [];
   if (now.daysWithData < 7) notes.push(`ℹ️ Учтено суток: ${now.daysWithData} из 7.`);
-  if (kinds.some((k) => k.needsExt) && now.extDays < now.daysWithData) notes.push(`ℹ️ ${NEW_KINDS_LABEL} записываются не за все сутки: учтено ${now.extDays} из ${now.daysWithData}.`);
+  for (const flag of ["ext", "ext2"] as ExtFlag[]) {
+    if (kinds.some((k) => k.needs === flag) && now.extDays[flag] < now.daysWithData) notes.push(`ℹ️ ${extLabel(flag)} записываются не за все сутки: учтено ${now.extDays[flag]} из ${now.daysWithData}.`);
+  }
   if (!hasPrev) notes.push("ℹ️ Данных за прошлую неделю нет, сравнения нет.");
   else {
     if (arrowsSuppressed) notes.push("ℹ️ Стрелки не ставились там, где неделя неполная или мероприятий было разное число.");
-    if (newKindsNoPrev) notes.push(`ℹ️ ${NEW_KINDS_LABEL} на прошлой неделе записывались не за все сутки: сравнения нет.`);
+    for (const flag of noPrev) notes.push(`ℹ️ ${extLabel(flag)} на прошлой неделе записывались не за все сутки: сравнения нет.`);
   }
   if (notes.length) parts.push({ text: notes.join("\n"), sep: "\n" });
 

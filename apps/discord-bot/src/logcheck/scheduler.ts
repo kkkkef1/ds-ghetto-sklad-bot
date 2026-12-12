@@ -13,7 +13,7 @@ import { ownerId } from "../warehouse/scheduler.js";
 import { getFactions } from "../warehouse/store.js";
 import { isLogCheckRunning, runLogCheck, summarize, windowForDate, type LogCheckResult } from "./runner.js";
 import { buildAnnouncement, buildPeriod } from "./period.js";
-import { getHistory, getSettings, hasDayStats, historyRange, isDayDone, isWeekDone, markDayDone, markExtAnnounced, markWeekDone, recordDayStats, setLastRunSummary } from "./store.js";
+import { getHistory, getSettings, hasDayStats, historyRange, isDayDone, isWeekDone, markDayDone, markExtAnnounced, markWeekDone, recordDayStats, revertExtAnnounced, setLastRunSummary, setTrainAnnounced } from "./store.js";
 import { buildWeekly, mondayOf, type WeeklyResult } from "./weekly.js";
 
 const TICK_MS = 60_000;
@@ -184,17 +184,30 @@ export function postPeriod(client: Client, from: string, to: string, messages: s
 
 let announcing = false;
 
-/** Один раз после обновления: сообщает в канал о новых показателях и с какого дня они пишутся. Если канала пока нет — ждёт. */
+/**
+ * Один раз после обновления: сообщает в канал об обороне поезда и поставках и с какого дня они пишутся.
+ * Если канала пока нет — ждёт. Отметка «отправлено» ставится ДО отправки, чтобы ни перезапуск, ни параллельный тик
+ * не отправили оповещение второй раз; если отправка не удалась, отметка снимается и попытка повторится.
+ */
 async function announceTick(client: Client): Promise<void> {
   const s = getSettings();
-  if (s.extAnnounced || !s.channelId || announcing) return;
+  if (s.trainAnnounced || !s.channelId || announcing) return;
   announcing = true;
+  const alsoExt = !s.extAnnounced; // прошлое оповещение так и не ушло — идёт в этом же сообщении
+  setTrainAnnounced(true);
+  if (alsoExt) markExtAnnounced();
   try {
-    const text = buildAnnouncement(s.extSince, historyRange().first, s.startMinute);
-    if (await postSummary(client, "ext-announce", [text])) {
-      markExtAnnounced();
-      console.log("[logcheck] Оповещение об обновлении отправлено в канал.");
+    const text = buildAnnouncement({ trainSince: s.trainSince, startMinute: s.startMinute, includeExt: alsoExt ? { extSince: s.extSince, firstDay: historyRange().first } : undefined });
+    const sent = await postSummary(client, "train-announce", [text]);
+    if (sent) console.log("[logcheck] Оповещение об обновлении отправлено в канал.");
+    else {
+      setTrainAnnounced(false);
+      if (alsoExt) revertExtAnnounced();
     }
+  } catch (err) {
+    setTrainAnnounced(false);
+    if (alsoExt) revertExtAnnounced();
+    console.error("[logcheck] Оповещение об обновлении не отправилось, повторю:", err);
   } finally {
     announcing = false;
   }

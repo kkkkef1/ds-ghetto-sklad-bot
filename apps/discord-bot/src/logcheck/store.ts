@@ -9,6 +9,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { mskDateKey } from "../activity/time.js";
 import { defaultWords, type WordEntry, type WordLevel } from "./words.js";
+import { SUPPLY_KINDS, type SupplyKind } from "./parse.js";
+import type { FactionResult } from "./report.js";
 import { hasStoreFile, readStoreFile, registerStoreFile, writeStoreFile } from "../storage.js";
 
 interface StoreData {
@@ -34,15 +36,44 @@ interface StoreData {
   extSince: string;
   /** Оповещение о новых показателях и команде /lcheck period уже отправлено в канал. */
   extAnnounced: boolean;
+  /** С какого дня бот начал записывать оборону поезда и поставки («2026-12-12»): день первого запуска этой версии. */
+  trainSince: string;
+  /** Оповещение об обороне поезда и поставках уже отправлено в канал (или отправляется прямо сейчас): больше не повторяется. */
+  trainAnnounced: boolean;
 }
 
-/** Итоги суток по фракции: игроки по ПВП-мероприятиям (уникальные), число вывезенных хаммеров (ВЗХ) и участники захвата черного рынка. */
-export type DayStats = Record<string, { name: string; events: Record<string, number>; hummers?: number; market?: number; gunshop?: number; gunshopMats?: number; gw?: number; gwGraffiti?: number; gwMoney?: number; robbery?: number; incomplete?: boolean; vzh?: boolean; ext?: boolean }>;
+/** Итоги суток по одной фракции: только счётчики. */
+export interface FactionDay {
+  name: string;
+  /** ПВП-войны: мероприятие → число уникальных игроков. */
+  events: Record<string, number>;
+  hummers?: number;
+  market?: number;
+  gunshop?: number;
+  gunshopMats?: number;
+  gw?: number;
+  gwGraffiti?: number;
+  gwMoney?: number;
+  robbery?: number;
+  /** Оборона поезда: p — уникальных игроков, d — доставок груза, c — ящиков в этих доставках. */
+  train?: { p: number; d: number; c: number };
+  /** Поставки по видам: p — уникальных игроков (участвовали или разгружали), u — разгрузок, q — штук в разгрузках. */
+  sup?: Partial<Record<SupplyKind, { p: number; u: number; q: number }>>;
+  incomplete?: boolean;
+  vzh?: boolean;
+  /** Ган-шоп, GW и ограбления в этих итогах записаны. */
+  ext?: boolean;
+  /** Оборона поезда и поставки в этих итогах записаны: по флагу отличаем «0» от «не записывалось». */
+  ext2?: boolean;
+}
+
+/** Итоги суток: код фракции → итоги. */
+export type DayStats = Record<string, FactionDay>;
 
 export const DEFAULT_START_MINUTE = 10;
 
 function emptyStore(): StoreData {
-  return { guildId: null, channelId: null, enabled: true, startMinute: DEFAULT_START_MINUTE, words: defaultWords(), lastRuns: {}, lastRunSummary: null, weeklyEnabled: true, weeklyRuns: {}, history: {}, extSince: mskDateKey(Date.now()), extAnnounced: false };
+  return { guildId: null, channelId: null, enabled: true, startMinute: DEFAULT_START_MINUTE, words: defaultWords(), lastRuns: {}, lastRunSummary: null, weeklyEnabled: true, weeklyRuns: {}, history: {}, extSince: mskDateKey(Date.now()), extAnnounced: false, trainSince: mskDateKey(Date.now()), trainAnnounced: false };
 }
 
 const DATA_FILE = process.env.LC_STORE_FILE || `${process.cwd()}/data/logcheck-store.json`;
@@ -87,6 +118,9 @@ function load(): StoreData {
         extSince: typeof raw.extSince === "string" ? raw.extSince : base.extSince,
         // Новая установка с нуля не получает «оповещение об обновлении»: сообщать не о чем.
         extAnnounced: typeof raw.extAnnounced === "boolean" ? raw.extAnnounced : false,
+        // Файл настроек уже был, а этих полей нет — это обновление: оповещение уйдёт один раз.
+        trainSince: typeof raw.trainSince === "string" ? raw.trainSince : base.trainSince,
+        trainAnnounced: typeof raw.trainAnnounced === "boolean" ? raw.trainAnnounced : false,
       };
     }
   } catch (err) {
@@ -94,6 +128,7 @@ function load(): StoreData {
   }
   base.history = loadHistory(null);
   base.extAnnounced = true;
+  base.trainAnnounced = true;
   return base;
 }
 
@@ -201,13 +236,18 @@ export const getHistory = (): Readonly<Record<string, DayStats>> => data.history
 export const hasDayStats = (dateKey: string): boolean => dateKey in data.history;
 
 /** Запоминает итоги суток по прочитанным фракциям (фракции с ошибкой не трогаем). Повторная проверка суток обновляет данные. */
-export function recordDayStats(dateKey: string, factions: { code: string; name: string; error?: string; incomplete: boolean; hummers: number; market: Set<string>; gunshop: { unloads: number; materials: number }; gw: { wins: number; graffiti: number; money: number }; robbery: { count: number; players: Set<string> }; pvp: Map<string, Set<string>> }[], vzh: "yes" | "no" | "unknown"): void {
+export function recordDayStats(dateKey: string, factions: Pick<FactionResult, "code" | "name" | "error" | "incomplete" | "hummers" | "market" | "gunshop" | "gw" | "robbery" | "pvp" | "train" | "supply">[], vzh: "yes" | "no" | "unknown"): void {
   const day: DayStats = { ...(data.history[dateKey] ?? {}) };
   let any = false;
   for (const f of factions) {
     if (f.error) continue;
     // Если на этот раз проверить ВЗХ не удалось, прежнюю отметку не теряем.
     const hadVzh = vzh === "yes" || (vzh === "unknown" && day[f.code]?.vzh === true);
+    const sup: NonNullable<FactionDay["sup"]> = {};
+    for (const kind of SUPPLY_KINDS) {
+      const s = f.supply[kind];
+      if (s.players.size || s.unloads) sup[kind] = { p: s.players.size, u: s.unloads, q: s.qty };
+    }
     day[f.code] = {
       ...(hadVzh ? { vzh: true } : {}),
       name: f.name,
@@ -217,9 +257,12 @@ export function recordDayStats(dateKey: string, factions: { code: string; name: 
       ...(f.gunshop.unloads ? { gunshop: f.gunshop.unloads, gunshopMats: f.gunshop.materials } : {}),
       ...(f.gw.wins ? { gw: f.gw.wins, gwGraffiti: f.gw.graffiti, gwMoney: f.gw.money } : {}),
       ...(f.robbery.count ? { robbery: f.robbery.count } : {}),
+      ...(f.train.players.size || f.train.deliveries ? { train: { p: f.train.players.size, d: f.train.deliveries, c: f.train.crates } } : {}),
+      ...(Object.keys(sup).length ? { sup } : {}),
       ...(f.incomplete ? { incomplete: true } : {}),
-      // Метка «ган-шоп, GW и ограбления в этих итогах записаны»: по ней отличаем «0» от «не записывалось».
+      // Метки «ган-шоп/GW/ограбления» и «поезд/поставки» в этих итогах записаны: по ним отличаем «0» от «не записывалось».
       ext: true,
+      ext2: true,
     };
     any = true;
   }
@@ -231,14 +274,27 @@ export function recordDayStats(dateKey: string, factions: { code: string; name: 
 }
 
 /** Самые ранние и самые поздние сутки в истории и первые сутки с новыми показателями (ган-шоп, GW, ограбления). */
-export function historyRange(): { first: string | null; last: string | null; firstExt: string | null; days: number; keepDays: number } {
+export function historyRange(): { first: string | null; last: string | null; firstExt: string | null; firstExt2: string | null; days: number; keepDays: number } {
   const keys = Object.keys(data.history).sort();
   const firstExt = keys.find((k) => Object.values(data.history[k]).some((f) => f.ext)) ?? null;
-  return { first: keys[0] ?? null, last: keys.at(-1) ?? null, firstExt, days: keys.length, keepDays: HISTORY_KEEP_DAYS };
+  const firstExt2 = keys.find((k) => Object.values(data.history[k]).some((f) => f.ext2)) ?? null;
+  return { first: keys[0] ?? null, last: keys.at(-1) ?? null, firstExt, firstExt2, days: keys.length, keepDays: HISTORY_KEEP_DAYS };
 }
 
 export function markExtAnnounced(): void {
   data.extAnnounced = true;
+  persist();
+}
+
+/** Откат отметки старого оповещения, если его не удалось отправить вместе с новым. */
+export function revertExtAnnounced(): void {
+  data.extAnnounced = false;
+  persist();
+}
+
+/** Ставит/снимает отметку «оповещение об обороне поезда и поставках отправлено». */
+export function setTrainAnnounced(value: boolean): void {
+  data.trainAnnounced = value;
   persist();
 }
 
