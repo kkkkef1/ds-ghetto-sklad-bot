@@ -15,7 +15,8 @@ import { LoginError, SiteSession } from "../warehouse/siteSession.js";
 import { withSiteLock } from "../warehouse/siteLock.js";
 import { getFactions, getSettings as getWarehouseSettings } from "../warehouse/store.js";
 import { parseRow } from "./parse.js";
-import { buildSummary, emptySupply, emptyTrain, shortFactionName, type FactionResult, type Finding, type VzhStatus } from "./report.js";
+import { buildSummary, shortFactionName, type FactionResult, type VzhStatus } from "./report.js";
+import { applyRow, newFactionResult } from "./rowStats.js";
 import { getWords } from "./store.js";
 import { WordMatcher } from "./words.js";
 
@@ -45,7 +46,7 @@ export interface LogCheckResult {
 }
 
 /** Номер сборки модуля: видно в /lcheck status, какой код запущен. */
-export const LC_BUILD_ID = "2026-12-12.r8";
+export const LC_BUILD_ID = "2026-12-13.r9";
 
 let running = false;
 export const isLogCheckRunning = (): boolean => running;
@@ -77,22 +78,7 @@ async function runLocked(day: DayWindow, io: OperatorIO, opts: { onlyFactions?: 
     session = await SiteSession.open(cfg, io);
 
     for (const faction of factions) {
-      const result: FactionResult = {
-        code: faction.code,
-        name: shortFactionName(faction.code, faction.name),
-        incomplete: false,
-        rowsRead: 0,
-        pages: 0,
-        hummers: 0,
-        market: new Set(),
-        gunshop: { unloads: 0, materials: 0 },
-        gw: { wins: 0, graffiti: 0, money: 0 },
-        robbery: { count: 0, players: new Set() },
-        train: emptyTrain(),
-        supply: emptySupply(),
-        findings: [],
-        pvp: new Map(),
-      };
+      const result = newFactionResult(faction.code, shortFactionName(faction.code, faction.name));
       results.push(result);
       try {
         // Перед каждой фракцией заново открываем страницу логов: это же проверяет, что сессия жива.
@@ -115,54 +101,7 @@ async function runLocked(day: DayWindow, io: OperatorIO, opts: { onlyFactions?: 
         }
         if (result.incomplete) notices.push(`${result.name}: логи за сутки прочитаны не полностью (слишком много страниц) — данные могут быть неполными.`);
 
-        for (const row of fetched.rows) {
-          const { reason, pvp, hummer, market, gunshop, gw, robbery, trainDefense, trainLoot, supplyJoin, supplyUnload } = parseRow(row);
-          if (hummer) result.hummers++;
-          if (gunshop) {
-            result.gunshop.unloads++;
-            result.gunshop.materials += gunshop.materials;
-          }
-          if (gw) {
-            result.gw.wins++;
-            result.gw.graffiti += gw.graffiti;
-            result.gw.money += gw.money;
-          }
-          if (robbery) {
-            result.robbery.count++;
-            result.robbery.players.add(robbery.characterId);
-          }
-          if (market) result.market.add(market.characterId);
-          if (trainDefense) result.train.players.add(trainDefense.characterId);
-          if (trainLoot) {
-            result.train.deliveries++;
-            result.train.crates += trainLoot.crates;
-          }
-          if (supplyJoin) result.supply[supplyJoin.kind].players.add(supplyJoin.characterId);
-          if (supplyUnload) {
-            const sup = result.supply[supplyUnload.kind];
-            sup.unloads++;
-            sup.qty += supplyUnload.qty;
-            sup.players.add(supplyUnload.characterId); // разгружающий тоже участник поставки
-          }
-          if (pvp) {
-            const set = result.pvp.get(pvp.event) ?? new Set<string>();
-            set.add(pvp.characterId);
-            result.pvp.set(pvp.event, set);
-          }
-          if (reason) {
-            const matches = matcher.find(reason.reason);
-            if (matches.length) {
-              const hard = matches.filter((m) => m.level === "hard").map((m) => m.label.replace(/^=/, "").replace(/\*$/, ""));
-              const soft = matches.filter((m) => m.level === "soft").map((m) => `${m.label.replace(/^=/, "").replace(/\*$/, "")} (спорное)`);
-              const finding: Finding = {
-                line: [row.id, row.character, row.faction, row.text, row.time].join(" "),
-                marks: [...hard, ...soft].join(", "),
-                time: parseSiteTime(row.time),
-              };
-              result.findings.push(finding);
-            }
-          }
-        }
+        for (const row of fetched.rows) applyRow(result, row, parseRow(row), matcher);
       } catch (err) {
         if (err instanceof LoginError) throw err; // вход не удался — смысла продолжать нет
         result.error = err instanceof CaptchaRequiredError || err instanceof LogsPageError ? err.message : err instanceof Error ? err.message : String(err);

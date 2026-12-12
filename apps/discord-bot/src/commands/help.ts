@@ -48,7 +48,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
   { level: "mod", command: "/sklad panel", text: "панель настроек склада на кнопках: канал и расписание, фракции, пороги, исключения, подсчёт, ручные проверки (любой сервер)" },
   { level: "mod", command: "/sklad …", text: "старые подкоманды склада (пока работают): status, channel, enable | disable, force, run, date, schedule, returns, detail, cooldown, rule, exclude" },
   { level: "mod", command: "/twink …", text: "автопроверка твинков (главный сервер): status, channel, enable | disable, schedule, force, stop, resume, delay, nick, options, link, map" },
-  { level: "mod", command: "/lcheck …", text: "сводка по логам за сутки и за неделю (главный сервер): status, channel, time, enable | disable, weekly, run, week, period (активность за любой период), words" },
+  { level: "mod", command: "/lcheck …", text: "сводка по логам за сутки и за неделю (главный сервер): status, mode (live — почасовая сводка / legacy — раз в сутки), channel, time, enable | disable, weekly, run, week, period (активность за любой период), words" },
 
   { level: "creator", command: "/autoslivreset", text: "сбросить пользователю лимит /autosliv по Discord ID" },
   { level: "creator", command: "/capt moderator", text: "добавить или убрать модератора (только создатель)" },

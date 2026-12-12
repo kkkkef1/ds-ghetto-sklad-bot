@@ -7,11 +7,12 @@ import { ActionRowBuilder, ButtonStyle, StringSelectMenuBuilder, type ButtonInte
 import { addDaysToKey, formatDateKey, mskDateKey, parseDateInput, parseTime } from "../activity/time.js";
 import { parseIds } from "../activity/util.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
-import { minuteLabel, renderStatus } from "../commands/lcheck.js";
+import { minuteLabel, modeLabel, renderStatus } from "../commands/lcheck.js";
+import { kickLive } from "../logcheck/live.js";
 import { isLogCheckRunning, summarize } from "../logcheck/runner.js";
 import { shortFactionName } from "../logcheck/report.js";
 import { buildWeeklyFor, runDay, runWeek } from "../logcheck/scheduler.js";
-import { addWord, getSettings, getWords, isDayDone, isWeekDone, removeWord, resetWords, setChannel, setEnabled, setStartMinute, setWeeklyEnabled } from "../logcheck/store.js";
+import { addWord, getSettings, getWords, isDayDone, isWeekDone, removeWord, resetWords, setChannel, setEnabled, setMode, setStartMinute, setWeeklyEnabled } from "../logcheck/store.js";
 import { mondayOf } from "../logcheck/weekly.js";
 import { normalizeWordInput } from "../logcheck/words.js";
 import { ClientIO } from "../warehouse/discordIO.js";
@@ -36,7 +37,8 @@ function homeScreen(): Screen {
   const words = getWords();
   const lines = [
     "⚙️ **Проверка логов — настройки**",
-    `Автопроверка: ${s.enabled ? "✅ включена" : "⏸ выключена"}, запуск в ${minuteLabel(s.startMinute)} МСК за вчерашние сутки · Канал: ${s.channelId ? `<#${s.channelId}>` : "**не задан**"}`,
+    `Режим: ${modeLabel(s.mode)}`,
+    `Автопроверка: ${s.enabled ? "✅ включена" : "⏸ выключена"}, ${s.mode === "live" ? "обновление каждый час в HH:02 МСК" : `запуск в ${minuteLabel(s.startMinute)} МСК за вчерашние сутки`} · Канал: ${s.channelId ? `<#${s.channelId}>` : "**не задан**"}`,
     `Недельная сводка (пн 00:30 МСК): ${s.weeklyEnabled ? "✅ включена" : "⏸ выключена"}`,
     `Фракции (общие со складом): ${getFactions().map((f) => shortFactionName(f.code, f.name)).join(", ") || "нет"}`,
     `Слов в списке: ${words.filter((w) => w.level === "hard").length} оскорблений, ${words.filter((w) => w.level === "soft").length} спорных`,
@@ -47,7 +49,7 @@ function homeScreen(): Screen {
     content: lines.join("\n"),
     components: [
       row(btn(`${P}chan`, "Канал и время", ButtonStyle.Primary), btn(`${P}week:0`, "Недельная сводка"), btn(`${P}words:0`, "Слова"), btn(`${P}run:0`, "Проверить сейчас", ButtonStyle.Success)),
-      row(btn(`${P}full`, "Подробный статус"), btn(`${P}toggle`, s.enabled ? "⏸ Выключить" : "▶ Включить", s.enabled ? ButtonStyle.Danger : ButtonStyle.Success)),
+      row(btn(`${P}full`, "Подробный статус"), btn(`${P}mode`, s.mode === "live" ? "Режим: → legacy" : "Режим: → live", ButtonStyle.Secondary), btn(`${P}toggle`, s.enabled ? "⏸ Выключить" : "▶ Включить", s.enabled ? ButtonStyle.Danger : ButtonStyle.Success)),
     ],
   };
 }
@@ -219,6 +221,12 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
       const enable = !getSettings().enabled;
       setEnabled(enable);
       return show(interaction, withNote(homeScreen(), enable ? `✅ Проверка логов включена: каждый день в ${minuteLabel(getSettings().startMinute)} МСК за вчерашние сутки.` : "⏸ Проверка логов по расписанию выключена. Ручной запуск работает."));
+    }
+    case "mode": {
+      const next = getSettings().mode === "live" ? "legacy" : "live";
+      setMode(next);
+      if (next === "live") kickLive();
+      return show(interaction, withNote(homeScreen(), next === "live" ? "✅ Включён режим live: в течение минуты бот докачает сутки с 00:00 и создаст сообщение." : "↩️ Включён режим legacy: сводка раз в сутки, как раньше."));
     }
     case "chan":
       return show(interaction, chanScreen());

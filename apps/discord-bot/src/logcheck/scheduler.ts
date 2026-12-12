@@ -15,6 +15,7 @@ import { isLogCheckRunning, runLogCheck, summarize, windowForDate, type LogCheck
 import { buildAnnouncement, buildPeriod } from "./period.js";
 import { getHistory, getSettings, hasDayStats, historyRange, isDayDone, isWeekDone, markDayDone, markExtAnnounced, markWeekDone, recordDayStats, revertExtAnnounced, setLastRunSummary, setTrainAnnounced } from "./store.js";
 import { buildWeekly, mondayOf, type WeeklyResult } from "./weekly.js";
+import { liveTick } from "./live.js";
 
 const TICK_MS = 60_000;
 const RETRY_AFTER_MIN = 20;
@@ -85,7 +86,7 @@ export async function runDay(client: Client, dateKey: string, io: ClientIO, opts
 
 async function tick(client: Client): Promise<void> {
   const s = getSettings();
-  if (!s.enabled || !s.channelId) return;
+  if (s.mode !== "legacy" || !s.enabled || !s.channelId) return; // в режиме live сводку ведёт live.ts
   const now = Date.now();
   if (now < startTimeToday(now)) return;
   const dateKey = addDaysToKey(mskDateKey(now), -1);
@@ -217,9 +218,11 @@ async function announceTick(client: Client): Promise<void> {
 export function initLogCheck(client: Client): void {
   setInterval(() => {
     void tick(client).catch((e) => console.error("[logcheck] tick:", e));
+    void liveTick(client).catch((e) => console.error("[logcheck] live tick:", e));
     void weeklyTick(client).catch((e) => console.error("[logcheck] weekly tick:", e));
     void announceTick(client).catch((e) => console.error("[logcheck] announce tick:", e));
   }, TICK_MS).unref();
   // Не ждём минуту после старта: оповещение уходит сразу, как только бот подключился.
+  setTimeout(() => void liveTick(client).catch((e) => console.error("[logcheck] live:", e)), 20_000).unref();
   setTimeout(() => void announceTick(client).catch((e) => console.error("[logcheck] announce:", e)), 15_000).unref();
 }

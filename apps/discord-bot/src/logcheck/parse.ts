@@ -6,7 +6,8 @@
 //   Устанавливает Имя Фамилия отдел …          (после слова «отдел» идёт название отдела — его и проверяем)
 //   Входит на территорию войны за …            (ПВП-мероприятие)
 //   вывозит хаммер с территории и получает N материалов …   (ВЗХ: входов нет, считаем число таких строк = вывезенных хаммеров;
-//                                                            количество материалов не важно)
+//                                                            материалы из строки суммируем и показываем в скобках)
+//   занимает N место и получает M материалов в войне за …   (итог ПВП-войны: автор SYSTEM; место и материалы фракции)
 //   Разгружает N материалов из оружейного магазина   (Ган-шоп: считаем разгрузки и материалы;
 //                                                     «Спас украденную машину…» не берём — это силовики)
 //   Закрашивает N граффити и получает M$ за победу в GRAFFITI WAR   (GW: победа фракции, автор SYSTEM)
@@ -58,6 +59,9 @@ const PVP_RE = /^Входит на территорию войны за\s+(.+?)\
 const KIND_BY_WORD: Record<string, ReasonKind> = { повышает: "promotion", понижает: "demotion", увольняет: "dismissal" };
 
 const HUMMER_RE = /^вывозит\s+хаммер/iu;
+const HUMMER_MATS_RE = /получает\s+([\d\s]+?)\s+материал/iu;
+// «занимает 1 место и получает 7820 материалов в войне за ресурсы.» → место, материалы, «война за ресурсы».
+const WAR_RESULT_RE = /^занимает\s+(\d+)\s+место\s+и\s+получает\s+([\d\s]+?)\s+материал\S*\s+в\s+войне\s+за\s+(.+?)\s*\.?\s*$/iu;
 // «черного» и «чёрного» — оба написания.
 const GUNSHOP_RE = /^Разгружает\s+([\d\s]+?)\s+материалов\s+из\s+оружейного\s+магазина/iu;
 const GW_RE = /^Закрашивает\s+(\d+)\s+граффити\s+и\s+получает\s+([\d\s]+?)\s*\$\s+за\s+победу\s+в\s+GRAFFITI\s+WAR/iu;
@@ -74,7 +78,10 @@ const SUPPLY_UNLOAD_RE = /^Разгружает поставку\s+(.+?)\s*:\s*(
 export interface ParsedRow {
   reason?: ReasonEvent;
   pvp?: PvpEntry;
-  hummer?: boolean;
+  /** ВЗХ: вывезенный хаммер и сколько материалов он принёс (0, если число в строке не найдено). */
+  hummer?: { materials: number };
+  /** Итог ПВП-войны для фракции: место и материалы. */
+  warResult?: { event: string; place: number; materials: number };
   market?: { characterId: string };
   gunshop?: { materials: number };
   gw?: { graffiti: number; money: number };
@@ -90,7 +97,12 @@ export interface ParsedRow {
 export function parseRow(row: LogRow): ParsedRow {
   const text = row.text.replace(/\s+/g, " ").trim();
 
-  if (HUMMER_RE.test(text)) return { hummer: true };
+  if (HUMMER_RE.test(text)) {
+    const m = text.match(HUMMER_MATS_RE);
+    return { hummer: { materials: m ? toInt(m[1]) : 0 } };
+  }
+  const war = text.match(WAR_RESULT_RE);
+  if (war) return { warResult: { event: `война за ${war[3].trim().toLowerCase()}`, place: Number(war[1]), materials: toInt(war[2]) } };
   if (MARKET_RE.test(text)) return { market: { characterId: row.characterId || row.character } };
 
   const who = row.characterId || row.character;

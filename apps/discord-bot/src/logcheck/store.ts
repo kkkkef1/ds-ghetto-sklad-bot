@@ -40,6 +40,19 @@ interface StoreData {
   trainSince: string;
   /** Оповещение об обороне поезда и поставках уже отправлено в канал (или отправляется прямо сейчас): больше не повторяется. */
   trainAnnounced: boolean;
+  /**
+   * Как строится сводка: «legacy» — раз в сутки в 00:10 бот читает логи по каждой фракции;
+   * «live» — раз в час докачивает общий лог в файлы и обновляет одно сообщение за идущие сутки.
+   */
+  mode: LogCheckMode;
+  /** Сообщения почасовой сводки: «2026-12-13» → канал и ID сообщений (сводка может занимать несколько). Хранятся последние 40 суток. */
+  liveMessages: Record<string, LiveMessage>;
+}
+
+export type LogCheckMode = "legacy" | "live";
+export interface LiveMessage {
+  channelId: string;
+  ids: string[];
 }
 
 /** Итоги суток по одной фракции: только счётчики. */
@@ -73,7 +86,7 @@ export type DayStats = Record<string, FactionDay>;
 export const DEFAULT_START_MINUTE = 10;
 
 function emptyStore(): StoreData {
-  return { guildId: null, channelId: null, enabled: true, startMinute: DEFAULT_START_MINUTE, words: defaultWords(), lastRuns: {}, lastRunSummary: null, weeklyEnabled: true, weeklyRuns: {}, history: {}, extSince: mskDateKey(Date.now()), extAnnounced: false, trainSince: mskDateKey(Date.now()), trainAnnounced: false };
+  return { guildId: null, channelId: null, enabled: true, startMinute: DEFAULT_START_MINUTE, words: defaultWords(), lastRuns: {}, lastRunSummary: null, weeklyEnabled: true, weeklyRuns: {}, history: {}, extSince: mskDateKey(Date.now()), extAnnounced: false, trainSince: mskDateKey(Date.now()), trainAnnounced: false, mode: "live", liveMessages: {} };
 }
 
 const DATA_FILE = process.env.LC_STORE_FILE || `${process.cwd()}/data/logcheck-store.json`;
@@ -121,6 +134,9 @@ function load(): StoreData {
         // Файл настроек уже был, а этих полей нет — это обновление: оповещение уйдёт один раз.
         trainSince: typeof raw.trainSince === "string" ? raw.trainSince : base.trainSince,
         trainAnnounced: typeof raw.trainAnnounced === "boolean" ? raw.trainAnnounced : false,
+        // После обновления сразу включается новый режим (поля в файле ещё нет); явный выбор владельца сохраняется.
+        mode: raw.mode === "legacy" ? "legacy" : "live",
+        liveMessages: raw.liveMessages && typeof raw.liveMessages === "object" ? raw.liveMessages : base.liveMessages,
       };
     }
   } catch (err) {
@@ -175,6 +191,20 @@ export const getWords = (): WordEntry[] => data.words;
 export function setChannel(guildId: string, channelId: string): void {
   data.guildId = guildId;
   data.channelId = channelId;
+  persist();
+}
+
+export function setMode(mode: LogCheckMode): void {
+  data.mode = mode;
+  persist();
+}
+
+export const getLiveMessage = (dateKey: string): LiveMessage | null => data.liveMessages[dateKey] ?? null;
+
+export function setLiveMessage(dateKey: string, msg: LiveMessage): void {
+  data.liveMessages[dateKey] = msg;
+  const keys = Object.keys(data.liveMessages).sort();
+  for (const k of keys.slice(0, Math.max(0, keys.length - 40))) delete data.liveMessages[k];
   persist();
 }
 

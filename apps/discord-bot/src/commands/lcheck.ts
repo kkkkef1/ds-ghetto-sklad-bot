@@ -15,6 +15,7 @@ import {
 import { addDaysToKey, formatDateKey, mskDateKey, parseDateInput, parseTime } from "../activity/time.js";
 import { parseIds } from "../activity/util.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
+import { kickLive } from "../logcheck/live.js";
 import { isLogCheckRunning, LC_BUILD_ID, summarize } from "../logcheck/runner.js";
 import { MAX_PERIOD_DAYS } from "../logcheck/period.js";
 import { buildPeriodFor, buildWeeklyFor, postPeriod, runDay, runWeek } from "../logcheck/scheduler.js";
@@ -32,6 +33,7 @@ import {
   resetWords,
   setChannel,
   setEnabled,
+  setMode,
   setStartMinute,
   setWeeklyEnabled,
 } from "../logcheck/store.js";
@@ -69,6 +71,17 @@ export const data = new SlashCommandBuilder()
       .setName("time")
       .setDescription("Во сколько (МСК) запускать проверку за вчера; пусто — показать текущее")
       .addStringOption((o) => o.setName("time").setDescription("чч:мм, например 00:10"))
+  )
+  .addSubcommand((sc) =>
+    sc
+      .setName("mode")
+      .setDescription("Режим сводки: live — почасовая из общего лога (сообщение за день редактируется), legacy — раз в сутки по фракциям")
+      .addStringOption((o) =>
+        o
+          .setName("mode")
+          .setDescription("Режим; пусто — показать текущий")
+          .addChoices({ name: "live — почасовая сводка из общего лога", value: "live" }, { name: "legacy — раз в сутки, по каждой фракции", value: "legacy" })
+      )
   )
   .addSubcommand((sc) => sc.setName("enable").setDescription("Включить проверку по расписанию"))
   .addSubcommand((sc) => sc.setName("disable").setDescription("Выключить проверку по расписанию (ручной запуск остаётся)"))
@@ -151,6 +164,10 @@ export function minuteLabel(minute: number): string {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
 
+export function modeLabel(mode: "live" | "legacy"): string {
+  return mode === "live" ? "**live** — почасовая сводка из общего лога (одно сообщение за день, редактируется каждый час)" : "**legacy** — раз в сутки, логи читаются по каждой фракции";
+}
+
 export function renderStatus(): string {
   const s = getSettings();
   const words = getWords();
@@ -158,7 +175,8 @@ export function renderStatus(): string {
   const last = s.lastRunSummary;
   const lines = [
     `**Проверка логов за сутки** (сборка ${LC_BUILD_ID})`,
-    `Автопроверка: ${s.enabled ? "включена" : "выключена"}, запуск в ${minuteLabel(s.startMinute)} МСК за вчерашние сутки`,
+    `Режим: ${modeLabel(s.mode)}`,
+    `Автопроверка: ${s.enabled ? "включена" : "выключена"}, ${s.mode === "live" ? "обновление каждый час в HH:02 МСК" : `запуск в ${minuteLabel(s.startMinute)} МСК за вчерашние сутки`}`,
     `Канал сводок: ${s.channelId ? `<#${s.channelId}>` : "не задан (/lcheck channel) — автопроверка не стартует"}`,
     `Фракции (общие со складом): ${getFactions().map((f) => f.name).join(", ") || "не выбрано"}`,
     `Недельная сводка по ПВП: ${s.weeklyEnabled ? "включена (понедельник 00:30 МСК)" : "выключена"}; накоплено итогов по суткам: ${Object.keys(getHistory()).length}`,
@@ -256,6 +274,14 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
             "Если в это время на сайте работает склад или твинки, проверка дождётся своей очереди."
         )
       );
+    }
+    case "mode": {
+      const picked = interaction.options.getString("mode");
+      if (picked === "live" || picked === "legacy") {
+        setMode(picked);
+        if (picked === "live") kickLive();
+      }
+      return void (await reply(`Режим сводки: ${modeLabel(getSettings().mode)}.${getSettings().mode === "live" ? " Обновление запустится в течение минуты: бот докачает сутки с 00:00 и создаст сообщение." : ""}`));
     }
     case "enable":
       setEnabled(true);

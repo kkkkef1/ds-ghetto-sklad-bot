@@ -40,6 +40,8 @@ export interface FactionResult {
   pages: number;
   /** ВЗХ: сколько хаммеров фракция вывезла за сутки (число строк «вывозит хаммер…»). */
   hummers: number;
+  /** ВЗХ: суммарно материалов за вывезенные хаммеры. */
+  hummerMaterials: number;
   /** Захват черного рынка: ID уникальных участников за сутки. */
   market: Set<string>;
   /** Ган-шоп: число разгрузок и суммарно материалов за сутки. */
@@ -55,6 +57,8 @@ export interface FactionResult {
   findings: Finding[];
   /** Событие («война за ресурсы») → ID вошедших персонажей (уникальные). */
   pvp: Map<string, Set<string>>;
+  /** Событие → итог фракции из строки SYSTEM: занятое место и полученные материалы. Нет записи — место не заняли. */
+  pvpResults: Map<string, { place: number; materials: number }>;
 }
 
 const MESSAGE_LIMIT = 1900;
@@ -105,6 +109,12 @@ export function emptySupply(): FactionResult["supply"] {
   return { mats: one(), analg: one(), meds: one(), other: one() };
 }
 
+/** Время «14:01» по Москве. */
+export function formatMskHm(ms: number): string {
+  const d = new Date(ms + 3 * 3_600_000);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
 /** 5000 → «5 000». */
 export const fmtNum = (n: number): string => n.toLocaleString("ru-RU").replace(/\u00a0/g, " ");
 
@@ -142,9 +152,12 @@ function extraSections(results: FactionResult[]): string[] {
   ].filter((s): s is string => s !== null);
 }
 
-function pvpSections(results: FactionResult[], vzh: VzhStatus): string[] {
+/** Вид сводки: обычная за закрытые сутки, идущие сутки (обновляется каждый час) или закрытые сутки в режиме live. */
+export type SummaryView = { kind: "live"; updatedMs: number } | { kind: "closed" };
+
+function pvpSections(results: FactionResult[], vzh: VzhStatus, live = false): string[] {
   const header = (event?: string) => `**Участие в ПВП-мероприятиях${event ? ` (${event})` : ""}:**`;
-  const events = [...new Set(results.flatMap((r) => [...r.pvp.keys()]))].sort((a, b) => a.localeCompare(b, "ru"));
+  const events = [...new Set(results.flatMap((r) => [...r.pvp.keys(), ...r.pvpResults.keys()]))].sort((a, b) => a.localeCompare(b, "ru"));
   const hasHummers = vzh === "yes" || results.some((r) => !r.error && r.hummers > 0);
   const vzhUnknown = !hasHummers && vzh === "unknown";
   const unknownLine = "> ⚠️ не удалось проверить, был ли ВЗХ";
@@ -154,7 +167,8 @@ function pvpSections(results: FactionResult[], vzh: VzhStatus): string[] {
   // «ПВП за сутки не было» относится к войнам и ВЗХ; захват черного рынка идёт отдельным блоком ниже.
   if (!events.length && !hasHummers) {
     const failed = results.filter((r) => r.error).map((r) => r.name);
-    const lines = vzhUnknown ? ["> ПВП-войн за сутки не было", unknownLine] : ["> ПВП за сутки не было"];
+    const none = live ? "пока не было" : "за сутки не было";
+    const lines = vzhUnknown ? [`> ПВП-войн ${none}`, unknownLine] : [`> ПВП ${none}`];
     if (failed.length) lines.push(`> ⚠️ нет данных: ${failed.join(", ")}`);
     sections.push([header(), ...lines].join("\n"));
   }
@@ -162,8 +176,10 @@ function pvpSections(results: FactionResult[], vzh: VzhStatus): string[] {
     const lines = results.map((r) => {
       if (r.error) return `> ${dotted(r.name, width, "⚠️ нет данных")}`;
       const count = r.pvp.get(event)?.size ?? 0;
-      const tail = r.incomplete ? " ⚠️ данные неполные" : count === 0 ? " ⚠️" : "";
-      return `> ${dotted(r.name, width, String(count))}${tail}`;
+      const res = r.pvpResults.get(event);
+      const info = res ? `${res.place} место, ${fmtNum(res.materials)} мат.` : live ? "итога ещё нет" : "место не заняли";
+      const tail = r.incomplete ? " ⚠️ данные неполные" : count === 0 && !live ? " ⚠️" : "";
+      return `> ${dotted(r.name, width, `${count} (${info})`)}${tail}`;
     });
     return [header(event), ...lines].join("\n");
   }));
@@ -171,8 +187,9 @@ function pvpSections(results: FactionResult[], vzh: VzhStatus): string[] {
   if (hasHummers) {
     const lines = results.map((r) => {
       if (r.error) return `> ${dotted(r.name, width, "⚠️ нет данных")}`;
-      const tail = r.incomplete ? " ⚠️ данные неполные" : r.hummers === 0 ? " ⚠️" : "";
-      return `> ${dotted(r.name, width, String(r.hummers))}${tail}`;
+      const tail = r.incomplete ? " ⚠️ данные неполные" : r.hummers === 0 && !live ? " ⚠️" : "";
+      const value = r.hummers ? `${r.hummers} (${fmtNum(r.hummerMaterials)} мат.)` : "0";
+      return `> ${dotted(r.name, width, value)}${tail}`;
     });
     sections.push([`**${HUMMER_TITLE}:**`, ...lines].join("\n"));
   }
@@ -181,7 +198,7 @@ function pvpSections(results: FactionResult[], vzh: VzhStatus): string[] {
   if (hasMarket) {
     const lines = results.map((r) => {
       if (r.error) return `> ${dotted(r.name, width, "⚠️ нет данных")}`;
-      const tail = r.incomplete ? " ⚠️ данные неполные" : r.market.size === 0 ? " ⚠️" : "";
+      const tail = r.incomplete ? " ⚠️ данные неполные" : r.market.size === 0 && !live ? " ⚠️" : "";
       return `> ${dotted(r.name, width, String(r.market.size))}${tail}`;
     });
     sections.push([`**${MARKET_TITLE}:**`, ...lines].join("\n"));
@@ -223,10 +240,17 @@ function attentionBlocks(r: FactionResult): string[] {
 }
 
 /** Сообщения сводки за сутки dateKey («2026-11-20»), каждое не длиннее лимита Discord. */
-export function buildSummary(dateKey: string, results: FactionResult[], vzh: VzhStatus = "no"): string[] {
+export function buildSummary(dateKey: string, results: FactionResult[], vzh: VzhStatus = "no", view?: SummaryView): string[] {
   const parts: { text: string; sep: string }[] = [];
-  parts.push({ text: `**Сводка за ${formatDateKey(dateKey)} с 00:00 по 23:59**`, sep: "" });
-  for (const section of [...pvpSections(results, vzh), ...extraSections(results)]) parts.push({ text: section, sep: "\n\n" });
+  const live = view?.kind === "live";
+  const title =
+    view?.kind === "live"
+      ? `**Сводка за ${formatDateKey(dateKey)} с 00:00. Данные обновляются каждый час** (обновлено в ${formatMskHm(view.updatedMs)} МСК)\n> Мероприятия появятся в сводке после своего начала.`
+      : view?.kind === "closed"
+        ? `**Сводка за ${formatDateKey(dateKey)} с 00:00 по 23:59. День закончен**`
+        : `**Сводка за ${formatDateKey(dateKey)} с 00:00 по 23:59**`;
+  parts.push({ text: title, sep: "" });
+  for (const section of [...pvpSections(results, vzh, live), ...extraSections(results)]) parts.push({ text: section, sep: "\n\n" });
 
   const attention = results.flatMap(attentionBlocks);
   parts.push({ text: `**Действия требующие внимания:**`, sep: "\n\n" });
