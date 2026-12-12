@@ -147,6 +147,8 @@ export const isLiveRunning = (): boolean => running;
 export async function liveTick(client: Client): Promise<void> {
   const s = getSettings();
   if (s.mode !== "live" || !s.enabled || !s.channelId || running) return;
+  // Клиент Discord входит в самом конце запуска: до готовности любой запрос падает («Expected token to be set…»).
+  if (!client.isReady()) return;
   const now = Date.now();
   const slot = Math.floor(now / HOUR_MS);
   if (now < slot * HOUR_MS + RUN_AFTER_MIN * 60_000) return; // HH:00–HH:01 ещё рано
@@ -168,7 +170,8 @@ export async function liveTick(client: Client): Promise<void> {
   } catch (err) {
     failure.count++;
     failure.nextAt = Date.now() + RETRY_AFTER_MIN * 60_000;
-    const message = err instanceof Error ? err.message : String(err);
+    const where = err instanceof Error ? (err.stack?.split("\n").find((l, i) => i > 0 && l.includes("/")) ?? "").trim().slice(0, 160) : "";
+    const message = (err instanceof Error ? err.message : String(err)) + (where ? ` [${where}]` : "");
     console.error(`[logcheck/live] Сбой обновления (подряд: ${failure.count}):`, err);
     setLastRunSummary({ at: Date.now(), day: mskDateKey(now), ok: false, text: `Ошибка почасовой сводки: ${message}` });
     // Только владельцу в личку, один раз за серию сбоев.
