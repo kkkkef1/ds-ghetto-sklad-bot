@@ -19,6 +19,7 @@ export function newFactionResult(code: string, name: string): FactionResult {
     hummers: 0,
     hummerMaterials: 0,
     market: new Set(),
+    airdrop: new Set(),
     gunshop: { unloads: 0, materials: 0 },
     gw: { wins: 0, graffiti: 0, money: 0 },
     robbery: { count: 0, players: new Set() },
@@ -32,7 +33,7 @@ export function newFactionResult(code: string, name: string): FactionResult {
 
 /** Добавляет в результат фракции одну строку лога, уже разобранную parseRow. */
 export function applyRow(result: FactionResult, row: LogRow, parsed: ParsedRow, matcher: WordMatcher): void {
-  const { reason, pvp, hummer, market, gunshop, gw, robbery, trainDefense, trainLoot, supplyJoin, supplyUnload, warResult } = parsed;
+  const { reason, pvp, hummer, market, airdrop, gunshop, gw, robbery, trainDefense, trainLoot, supplyJoin, supplyUnload, warResult } = parsed;
   if (hummer) {
     result.hummers++;
     result.hummerMaterials += hummer.materials;
@@ -55,6 +56,7 @@ export function applyRow(result: FactionResult, row: LogRow, parsed: ParsedRow, 
     result.robbery.players.add(robbery.characterId);
   }
   if (market) result.market.add(market.characterId);
+  if (airdrop) result.airdrop.add(airdrop.characterId);
   if (trainDefense) result.train.players.add(trainDefense.characterId);
   if (trainLoot) {
     result.train.deliveries++;

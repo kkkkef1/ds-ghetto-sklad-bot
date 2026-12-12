@@ -15,6 +15,7 @@
 //   участвует в захвате черного рынка.         (захват черного рынка, раз в сутки: считаем уникальных участников)
 //   Участвует в обороне поезда с военным грузом.            (оборона поезда: уникальные игроки по ID)
 //   Доставляет грузовик с украденным из поезда грузом (237 ящ.): …   (вывоз груза с поезда: число доставок и ящиков)
+//   Участвует в захвате выпавшего армейского воздушного груза.   (АирДроп: уникальные игроки по ID; «Получает припасы…» не берём)
 //   Участвует в поставке анальгетика / материалов / аптек   (поставки: уникальные игроки по ID, по видам)
 //   Разгружает поставку аптечек: 750 шт. (EMS25)            (поставки: число разгрузок и штук, по видам)
 // Не берём: «Покупает контракт "Ограбление поезда"» и «Заказывает поставку …» (заказ — не участие).
@@ -65,6 +66,8 @@ const WAR_RESULT_RE = /^занимает\s+(\d+)\s+место\s+и\s+получ�
 // «черного» и «чёрного» — оба написания.
 const GUNSHOP_RE = /^Разгружает\s+([\d\s]+?)\s+материалов\s+из\s+оружейного\s+магазина/iu;
 const GW_RE = /^Закрашивает\s+(\d+)\s+граффити\s+и\s+получает\s+([\d\s]+?)\s*\$\s+за\s+победу\s+в\s+GRAFFITI\s+WAR/iu;
+// «Участвует в захвате выпавшего армейского воздушного груза.» — именно участие человека, а не «Получает припасы…» от SYSTEM.
+const AIRDROP_RE = /^Участвует в захвате выпавшего армейского воздушного груза/iu;
 const ROBBERY_RE = /^Грабит\s+человека/iu;
 const toInt = (s: string): number => Number(s.replace(/\D/g, "")) || 0;
 const MARKET_RE = /^участвует в захвате ч[её]рного рынка/iu;
@@ -86,6 +89,7 @@ export interface ParsedRow {
   gunshop?: { materials: number };
   gw?: { graffiti: number; money: number };
   robbery?: { characterId: string };
+  airdrop?: { characterId: string };
   trainDefense?: { characterId: string };
   trainLoot?: { crates: number };
   /** Участие в поставке (игрок учитывается один раз за сутки по виду поставки). */
@@ -103,6 +107,7 @@ export function parseRow(row: LogRow): ParsedRow {
   }
   const war = text.match(WAR_RESULT_RE);
   if (war) return { warResult: { event: `война за ${war[3].trim().toLowerCase()}`, place: Number(war[1]), materials: toInt(war[2]) } };
+  if (AIRDROP_RE.test(text)) return { airdrop: { characterId: row.characterId || row.character } };
   if (MARKET_RE.test(text)) return { market: { characterId: row.characterId || row.character } };
 
   const who = row.characterId || row.character;

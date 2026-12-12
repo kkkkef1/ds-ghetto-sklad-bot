@@ -44,6 +44,8 @@ export interface FactionResult {
   hummerMaterials: number;
   /** Захват черного рынка: ID уникальных участников за сутки. */
   market: Set<string>;
+  /** АирДроп (захват выпавшего армейского воздушного груза): ID уникальных участников за сутки. */
+  airdrop: Set<string>;
   /** Ган-шоп: число разгрузок и суммарно материалов за сутки. */
   gunshop: { unloads: number; materials: number };
   /** Graffiti War: победы фракции, закрашено граффити, получено денег. */
@@ -91,12 +93,13 @@ export const MARKET_TITLE = "Захват черного рынка — учас
 
 export const GUNSHOP_TITLE = "Ган-шоп — разгрузки";
 export const GW_TITLE = "Graffiti War — победы";
-export const ROBBERY_TITLE = "Ограбления человека";
+export const ROBBERY_TITLE = "Ограбления";
+export const AIRDROP_TITLE = "АирДроп — участвовало";
 export const TRAIN_TITLE = "Оборона поезда";
 export const SUPPLY_TITLES: Record<SupplyKind, string> = {
   mats: "Поставка материалов — участвовало",
   analg: "Поставка анальгетиков — участвовало",
-  meds: "Поставка аптечек — участвовало",
+  meds: "Поставка аптек — участвовало",
   other: "Прочие поставки — участвовало",
 };
 
@@ -119,7 +122,7 @@ export function formatMskHm(ms: number): string {
 export const fmtNum = (n: number): string => n.toLocaleString("ru-RU").replace(/\u00a0/g, " ");
 
 /** Блоки ган-шопа, GW и ограблений: показываются, только если хоть у одной фракции есть данные; ⚠️ на нулях не ставим. */
-function extraSections(results: FactionResult[]): string[] {
+function extraSections(results: FactionResult[]): Record<"airdrop" | "gunshop" | "gw" | "robbery" | "train" | SupplyKind, string | null> {
   const width = Math.max(...results.map((r) => r.name.length)) + 8;
   const block = (title: string, has: (r: FactionResult) => boolean, value: (r: FactionResult) => string): string | null => {
     if (!results.some((r) => !r.error && has(r))) return null;
@@ -129,34 +132,38 @@ function extraSections(results: FactionResult[]): string[] {
     });
     return [`**${title}:**`, ...lines].join("\n");
   };
-  return [
-    block(GUNSHOP_TITLE, (r) => r.gunshop.unloads > 0, (r) => (r.gunshop.unloads ? `${r.gunshop.unloads} (${fmtNum(r.gunshop.materials)} мат.)` : "0")),
-    block(GW_TITLE, (r) => r.gw.wins > 0, (r) => (r.gw.wins ? `${r.gw.wins} (${fmtNum(r.gw.graffiti)} граффити, ${fmtNum(r.gw.money)}$)` : "0")),
-    block(ROBBERY_TITLE, (r) => r.robbery.count > 0, (r) => (r.robbery.count ? `${r.robbery.count} (Уникальных грабителей: ${r.robbery.players.size})` : "0")),
-    // Один блок: доставки груза (и ящики в них) и уникальные игроки, участвовавшие в обороне.
+  const supply = (kind: SupplyKind) =>
     block(
+      SUPPLY_TITLES[kind],
+      (r) => r.supply[kind].players.size > 0 || r.supply[kind].unloads > 0,
+      (r) => {
+        const s = r.supply[kind];
+        return s.unloads ? `${s.players.size} (разгрузок: ${s.unloads}, ${fmtNum(s.qty)} шт.)` : String(s.players.size);
+      }
+    );
+  return {
+    airdrop: block(AIRDROP_TITLE, (r) => r.airdrop.size > 0, (r) => String(r.airdrop.size)),
+    gunshop: block(GUNSHOP_TITLE, (r) => r.gunshop.unloads > 0, (r) => (r.gunshop.unloads ? `${r.gunshop.unloads} (${fmtNum(r.gunshop.materials)} мат.)` : "0")),
+    gw: block(GW_TITLE, (r) => r.gw.wins > 0, (r) => (r.gw.wins ? `${r.gw.wins} (${fmtNum(r.gw.graffiti)} граффити, ${fmtNum(r.gw.money)}$)` : "0")),
+    robbery: block(ROBBERY_TITLE, (r) => r.robbery.count > 0, (r) => (r.robbery.count ? `${r.robbery.count} (Уникальных грабителей: ${r.robbery.players.size})` : "0")),
+    // Один блок: доставки груза (и ящики в них) и уникальные игроки, участвовавшие в обороне.
+    train: block(
       TRAIN_TITLE,
       (r) => r.train.players.size > 0 || r.train.deliveries > 0,
       (r) => (r.train.players.size || r.train.deliveries ? `${r.train.deliveries} (${fmtNum(r.train.crates)} ящ) | (игроков: ${r.train.players.size})` : "0")
     ),
-    ...(["mats", "analg", "meds", "other"] as SupplyKind[]).map((kind) =>
-      block(
-        SUPPLY_TITLES[kind],
-        (r) => r.supply[kind].players.size > 0 || r.supply[kind].unloads > 0,
-        (r) => {
-          const s = r.supply[kind];
-          return s.unloads ? `${s.players.size} (разгрузок: ${s.unloads}, ${fmtNum(s.qty)} шт.)` : String(s.players.size);
-        }
-      )
-    ),
-  ].filter((s): s is string => s !== null);
+    mats: supply("mats"),
+    analg: supply("analg"),
+    meds: supply("meds"),
+    other: supply("other"),
+  };
 }
 
-/** Вид сводки: обычная за закрытые сутки, идущие сутки (обновляется каждый час) или закрытые сутки в режиме live. */
+/** Вид сводки: идущие сутки (обновляется каждый час) или закрытые сутки в режиме live. Без вида — обычная сводка legacy. */
 export type SummaryView = { kind: "live"; updatedMs: number } | { kind: "closed" };
 
-function pvpSections(results: FactionResult[], vzh: VzhStatus, live = false): string[] {
-  const header = (event?: string) => `**Участие в ПВП-мероприятиях${event ? ` (${event})` : ""}:**`;
+function pvpSections(results: FactionResult[], vzh: VzhStatus, live = false): { main: string[]; market: string | null } {
+  const header = (event?: string) => `**ПВП-мероприятия${event ? ` (${event})` : ""} — участвовало:**`;
   const events = [...new Set(results.flatMap((r) => [...r.pvp.keys(), ...r.pvpResults.keys()]))].sort((a, b) => a.localeCompare(b, "ru"));
   const hasHummers = vzh === "yes" || results.some((r) => !r.error && r.hummers > 0);
   const vzhUnknown = !hasHummers && vzh === "unknown";
@@ -164,13 +171,12 @@ function pvpSections(results: FactionResult[], vzh: VzhStatus, live = false): st
   const hasMarket = results.some((r) => !r.error && r.market.size > 0);
   const width = Math.max(...results.map((r) => r.name.length)) + 8;
   const sections: string[] = [];
-  // «ПВП за сутки не было» относится к войнам и ВЗХ; захват черного рынка идёт отдельным блоком ниже.
+  let marketSection: string | null = null;
+  // Если ПВП не было, блок не показываем. Исключение — сбой чтения (фракция не прочиталась, ВЗХ не проверен): об этом предупреждаем.
   if (!events.length && !hasHummers) {
     const failed = results.filter((r) => r.error).map((r) => r.name);
-    const none = live ? "пока не было" : "за сутки не было";
-    const lines = vzhUnknown ? [`> ПВП-войн ${none}`, unknownLine] : [`> ПВП ${none}`];
-    if (failed.length) lines.push(`> ⚠️ нет данных: ${failed.join(", ")}`);
-    sections.push([header(), ...lines].join("\n"));
+    const lines = [...(vzhUnknown ? [unknownLine] : []), ...(failed.length ? [`> ⚠️ нет данных: ${failed.join(", ")}`] : [])];
+    if (lines.length) sections.push([header(), ...lines].join("\n"));
   }
   sections.push(...events.map((event) => {
     const lines = results.map((r) => {
@@ -201,9 +207,9 @@ function pvpSections(results: FactionResult[], vzh: VzhStatus, live = false): st
       const tail = r.incomplete ? " ⚠️ данные неполные" : r.market.size === 0 && !live ? " ⚠️" : "";
       return `> ${dotted(r.name, width, String(r.market.size))}${tail}`;
     });
-    sections.push([`**${MARKET_TITLE}:**`, ...lines].join("\n"));
+    marketSection = [`**${MARKET_TITLE}:**`, ...lines].join("\n");
   }
-  return sections;
+  return { main: sections, market: marketSection };
 }
 
 function safeLine(text: string): string {
@@ -250,7 +256,11 @@ export function buildSummary(dateKey: string, results: FactionResult[], vzh: Vzh
         ? `**Сводка за ${formatDateKey(dateKey)} с 00:00 по 23:59. День закончен**`
         : `**Сводка за ${formatDateKey(dateKey)} с 00:00 по 23:59**`;
   parts.push({ text: title, sep: "" });
-  for (const section of [...pvpSections(results, vzh, live), ...extraSections(results)]) parts.push({ text: section, sep: "\n\n" });
+  const pvp = pvpSections(results, vzh, live);
+  const ex = extraSections(results);
+  // Порядок: ПВП-войны и ВЗХ, АирДроп, черный рынок, поставки, Graffiti War, ган-шоп, затем поезд, ограбления и прочие поставки.
+  const ordered = [...pvp.main, ex.airdrop, pvp.market, ex.mats, ex.analg, ex.meds, ex.gw, ex.gunshop, ex.train, ex.robbery, ex.other];
+  for (const section of ordered) if (section) parts.push({ text: section, sep: "\n\n" });
 
   const attention = results.flatMap(attentionBlocks);
   parts.push({ text: `**Действия требующие внимания:**`, sep: "\n\n" });

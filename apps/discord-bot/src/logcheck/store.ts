@@ -62,6 +62,8 @@ export interface FactionDay {
   events: Record<string, number>;
   hummers?: number;
   market?: number;
+  /** АирДроп: уникальных игроков, участвовавших в захвате груза. */
+  airdrop?: number;
   gunshop?: number;
   gunshopMats?: number;
   gw?: number;
@@ -266,7 +268,7 @@ export const getHistory = (): Readonly<Record<string, DayStats>> => data.history
 export const hasDayStats = (dateKey: string): boolean => dateKey in data.history;
 
 /** Запоминает итоги суток по прочитанным фракциям (фракции с ошибкой не трогаем). Повторная проверка суток обновляет данные. */
-export function recordDayStats(dateKey: string, factions: Pick<FactionResult, "code" | "name" | "error" | "incomplete" | "hummers" | "market" | "gunshop" | "gw" | "robbery" | "pvp" | "train" | "supply">[], vzh: "yes" | "no" | "unknown"): void {
+export function recordDayStats(dateKey: string, factions: Pick<FactionResult, "code" | "name" | "error" | "incomplete" | "hummers" | "market" | "airdrop" | "gunshop" | "gw" | "robbery" | "pvp" | "train" | "supply">[], vzh: "yes" | "no" | "unknown"): void {
   const day: DayStats = { ...(data.history[dateKey] ?? {}) };
   let any = false;
   for (const f of factions) {
@@ -284,6 +286,7 @@ export function recordDayStats(dateKey: string, factions: Pick<FactionResult, "c
       events: Object.fromEntries([...f.pvp.entries()].map(([event, ids]) => [event, ids.size])),
       ...(f.hummers ? { hummers: f.hummers } : {}),
       ...(f.market.size ? { market: f.market.size } : {}),
+      ...(f.airdrop.size ? { airdrop: f.airdrop.size } : {}),
       ...(f.gunshop.unloads ? { gunshop: f.gunshop.unloads, gunshopMats: f.gunshop.materials } : {}),
       ...(f.gw.wins ? { gw: f.gw.wins, gwGraffiti: f.gw.graffiti, gwMoney: f.gw.money } : {}),
       ...(f.robbery.count ? { robbery: f.robbery.count } : {}),
