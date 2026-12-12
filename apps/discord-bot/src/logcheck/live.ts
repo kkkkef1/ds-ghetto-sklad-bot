@@ -18,7 +18,7 @@ import { withSiteLock } from "../warehouse/siteLock.js";
 import { getSettings as getWarehouseSettings } from "../warehouse/store.js";
 import { buildDayFromFile } from "./dayBuild.js";
 import { cleanupRaw, resetDayFile, syncDay, SyncGapError, type SyncResult } from "./rawlog.js";
-import { buildSummary, type SummaryView } from "./report.js";
+import { buildSummary, formatMskHm, type SummaryView } from "./report.js";
 import { summarize, windowForDate } from "./runner.js";
 import { getLiveMessage, getSettings, isDayDone, markDayDone, recordDayStats, setLastRunSummary, setLiveMessage } from "./store.js";
 
@@ -83,14 +83,26 @@ function daysToClose(today: string): string[] {
   return [...keys].sort();
 }
 
-async function runLive(client: Client, io: ClientIO, now: number): Promise<void> {
+/** Что сделал прогон по одним суткам (для ответа на ручное обновление). */
+export interface LiveDayReport {
+  day: string;
+  closed: boolean;
+  /** Строк в файле суток после докачки. */
+  rows: number;
+  /** Сколько новых строк докачано в этот раз. */
+  added: number;
+  pages: number;
+}
+
+async function runLive(client: Client, io: ClientIO, now: number, opts: { forceToday?: boolean } = {}): Promise<LiveDayReport[]> {
   const today = mskDateKey(now);
   const hour = Math.floor(((now + MSK_OFFSET_MS) % (24 * HOUR_MS)) / HOUR_MS);
   const closing = daysToClose(today);
   // Сообщение за новый день появляется в 01:02; после обновления бота или переключения режима — сразу.
-  const updateToday = hour >= 1 || !!getLiveMessage(today);
+  // Ручное обновление создаёт/обновляет сообщение за текущие сутки в любое время, в том числе до 01:02.
+  const updateToday = opts.forceToday || hour >= 1 || !!getLiveMessage(today);
   const days = [...closing, ...(updateToday ? [today] : [])];
-  if (!days.length) return;
+  if (!days.length) return [];
 
   const warehouse = getWarehouseSettings();
   const cfg = loadSiteConfig();
@@ -107,6 +119,7 @@ async function runLive(client: Client, io: ClientIO, now: number): Promise<void>
     }
   });
 
+  const reports: LiveDayReport[] = [];
   for (const day of days) {
     const built = await buildDayFromFile(day);
     const closed = day < today;
@@ -114,6 +127,7 @@ async function runLive(client: Client, io: ClientIO, now: number): Promise<void>
     const messages = buildSummary(day, built.results, built.vzh, view);
     await publish(client, day, messages);
     const sync = synced.get(day)!;
+    reports.push({ day, closed, rows: built.rows, added: sync.added, pages: sync.pages });
     console.log(`[logcheck/live] ${day}: ${closed ? "сутки закрыты" : "обновлено"}, строк в файле ${built.rows} (+${sync.added}, страниц ${sync.pages}).`);
     if (closed) {
       recordDayStats(day, built.results, built.vzh);
@@ -128,6 +142,7 @@ async function runLive(client: Client, io: ClientIO, now: number): Promise<void>
   }
   const removed = cleanupRaw(now);
   if (removed) console.log(`[logcheck/live] Удалено файлов старше срока хранения: ${removed}.`);
+  return reports;
 }
 
 // ---------------- расписание ----------------
@@ -143,6 +158,49 @@ export function kickLive(): void {
 }
 
 export const isLiveRunning = (): boolean => running;
+
+export type LiveUpdateResult = { ok: true; text: string } | { ok: false; reason: string };
+
+/**
+ * Обновить сводку за идущие сутки прямо сейчас, вне расписания: докачать общий лог до этого момента и отредактировать
+ * сообщение. Плановое обновление в HH:02 потом продолжит с того же места: докачка идёт по номерам строк (водяной знак,
+ * rawlog.ts), в файл попадают только новые строки, поэтому дублей нет. Не запускается, пока идёт другое обновление.
+ */
+export async function updateLiveNow(client: Client): Promise<LiveUpdateResult> {
+  const s = getSettings();
+  if (s.mode !== "live") return { ok: false, reason: "Режим сводки сейчас не live — обновлять нечего. Переключите режим на live." };
+  if (!s.channelId) return { ok: false, reason: "Канал для сводок не задан." };
+  if (!client.isReady()) return { ok: false, reason: "Бот ещё запускается, повторите через минуту." };
+  const owner = ownerId();
+  if (!owner) return { ok: false, reason: "Не задан WH_OWNER_ID в .env — боту некуда присылать запрос кода входа." };
+  if (running) return { ok: false, reason: "Обновление уже идёт (плановое или чужое ручное). Подождите, оно закончится само." };
+
+  running = true;
+  const io = new ClientIO(client, owner);
+  const now = Date.now();
+  try {
+    const reports = await runLive(client, io, now, { forceToday: true });
+    // Получилось: серия сбоев (если была) закончилась.
+    if (failure.notified) await io.notify("Почасовая сводка логов снова работает.");
+    failure.count = 0;
+    failure.notified = false;
+    failure.nextAt = 0;
+
+    const nextHour = (Math.floor(now / HOUR_MS) + 1) * HOUR_MS + RUN_AFTER_MIN * 60_000;
+    const lines = reports.map((r) =>
+      r.closed
+        ? `Сутки ${formatDateKey(r.day)} закрыты: итоговая сводка опубликована (+${r.added} строк, всего ${r.rows}).`
+        : `Сутки ${formatDateKey(r.day)}: сводка обновлена в ${formatMskHm(now)} МСК. Докачано строк: ${r.added} (всего за сутки ${r.rows}), страниц прочитано: ${r.pages}.`
+    );
+    lines.push(`Плановое обновление в ${formatMskHm(nextHour)} МСК докачает только то, что появится после этого момента, без повторов.`);
+    return { ok: true, text: lines.join("\n") };
+  } catch (err) {
+    console.error("[logcheck/live] Ручное обновление не удалось:", err);
+    return { ok: false, reason: `Не удалось обновить: ${err instanceof Error ? err.message : String(err)}` };
+  } finally {
+    running = false;
+  }
+}
 
 export async function liveTick(client: Client): Promise<void> {
   const s = getSettings();

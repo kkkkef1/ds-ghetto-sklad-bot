@@ -15,7 +15,7 @@ import {
 import { addDaysToKey, formatDateKey, mskDateKey, parseDateInput, parseTime } from "../activity/time.js";
 import { parseIds } from "../activity/util.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
-import { kickLive } from "../logcheck/live.js";
+import { kickLive, updateLiveNow } from "../logcheck/live.js";
 import { isLogCheckRunning, LC_BUILD_ID, summarize } from "../logcheck/runner.js";
 import { MAX_PERIOD_DAYS } from "../logcheck/period.js";
 import { buildPeriodFor, buildWeeklyFor, postPeriod, runDay, runWeek } from "../logcheck/scheduler.js";
@@ -83,6 +83,7 @@ export const data = new SlashCommandBuilder()
           .addChoices({ name: "live — почасовая сводка из общего лога", value: "live" }, { name: "legacy — раз в сутки, по каждой фракции", value: "legacy" })
       )
   )
+  .addSubcommand((sc) => sc.setName("update").setDescription("Обновить live-сводку прямо сейчас: докачать логи до этого момента (дублей нет)"))
   .addSubcommand((sc) => sc.setName("enable").setDescription("Включить проверку по расписанию"))
   .addSubcommand((sc) => sc.setName("disable").setDescription("Выключить проверку по расписанию (ручной запуск остаётся)"))
   .addSubcommand((sc) =>
@@ -282,6 +283,12 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
         if (picked === "live") kickLive();
       }
       return void (await reply(`Режим сводки: ${modeLabel(getSettings().mode)}.${getSettings().mode === "live" ? " Обновление запустится в течение минуты: бот докачает сутки с 00:00 и создаст сообщение." : ""}`));
+    }
+    case "update": {
+      // Докачка может ждать очереди на сайт и идти минуты: отвечаем сразу, результат допишем.
+      await interaction.deferReply({ ephemeral: true });
+      const res = await updateLiveNow(interaction.client);
+      return void (await interaction.editReply({ content: (res.ok ? `✅ ${res.text}` : `❌ ${res.reason}`).slice(0, 1990) }).catch(() => undefined));
     }
     case "enable":
       setEnabled(true);

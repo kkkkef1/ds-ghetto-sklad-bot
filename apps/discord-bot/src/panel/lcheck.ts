@@ -8,7 +8,7 @@ import { addDaysToKey, formatDateKey, mskDateKey, parseDateInput, parseTime } fr
 import { parseIds } from "../activity/util.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
 import { minuteLabel, modeLabel, renderStatus } from "../commands/lcheck.js";
-import { kickLive } from "../logcheck/live.js";
+import { kickLive, updateLiveNow } from "../logcheck/live.js";
 import { isLogCheckRunning, summarize } from "../logcheck/runner.js";
 import { shortFactionName } from "../logcheck/report.js";
 import { buildWeeklyFor, runDay, runWeek } from "../logcheck/scheduler.js";
@@ -49,7 +49,7 @@ function homeScreen(): Screen {
     content: lines.join("\n"),
     components: [
       row(btn(`${P}chan`, "Канал и время", ButtonStyle.Primary), btn(`${P}week:0`, "Недельная сводка"), btn(`${P}words:0`, "Слова"), btn(`${P}run:0`, "Проверить сейчас", ButtonStyle.Success)),
-      row(btn(`${P}full`, "Подробный статус"), btn(`${P}mode`, s.mode === "live" ? "Режим: → legacy" : "Режим: → live", ButtonStyle.Secondary), btn(`${P}toggle`, s.enabled ? "⏸ Выключить" : "▶ Включить", s.enabled ? ButtonStyle.Danger : ButtonStyle.Success)),
+      row(btn(`${P}full`, "Подробный статус"), btn(`${P}mode`, s.mode === "live" ? "Режим: → legacy" : "Режим: → live", ButtonStyle.Secondary), btn(`${P}toggle`, s.enabled ? "⏸ Выключить" : "▶ Включить", s.enabled ? ButtonStyle.Danger : ButtonStyle.Success), btn(`${P}upd`, "🔄 Обновить сейчас", ButtonStyle.Primary, s.mode !== "live")),
     ],
   };
 }
@@ -221,6 +221,13 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
       const enable = !getSettings().enabled;
       setEnabled(enable);
       return show(interaction, withNote(homeScreen(), enable ? `✅ Проверка логов включена: каждый день в ${minuteLabel(getSettings().startMinute)} МСК за вчерашние сутки.` : "⏸ Проверка логов по расписанию выключена. Ручной запуск работает."));
+    }
+    case "upd": {
+      // Обновление идёт минуты (очередь на сайт, докачка): результат — отдельным скрытым сообщением, панель остаётся.
+      const i = interaction as ButtonInteraction;
+      await i.deferReply({ ephemeral: true });
+      const res = await updateLiveNow(i.client);
+      return void (await i.editReply({ content: (res.ok ? `✅ ${res.text}` : `❌ ${res.reason}`).slice(0, 1990) }).catch(() => undefined));
     }
     case "mode": {
       const next = getSettings().mode === "live" ? "legacy" : "live";
