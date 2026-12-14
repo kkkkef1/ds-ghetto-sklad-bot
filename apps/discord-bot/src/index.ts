@@ -7,21 +7,11 @@ import {
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
 } from "discord.js";
-import * as startSession from "./commands/startSession.js";
-import * as stopSession from "./commands/stopSession.js";
-import * as captAdmin from "./commands/captAdmin.js";
-import * as announce from "./commands/announce.js";
-import * as mp from "./commands/mp.js";
-import * as meeting from "./commands/meeting.js";
-import * as snew from "./commands/snew.js";
 import * as sedit from "./commands/sedit.js";
-import * as lcheck from "./commands/lcheck.js";
+import { commandModules, FACTION_SERVER_COMMAND_NAMES, type Command } from "./commands/registry.js";
+import { syncGuildCommands } from "./network/commandSync.js";
 import * as remind from "./commands/remind.js";
-import * as help from "./commands/help.js";
-import * as sklad from "./commands/sklad.js";
-import * as twink from "./commands/twink.js";
-import * as autosliv from "./commands/autosliv.js";
-import * as autoslivAdmin from "./commands/autoslivAdmin.js";
+import { isFactionServer } from "./network/store.js";
 import { initChannelArchive } from "./archive/sessionChannels.js";
 import { handlePanelInteraction, isPanelInteraction, type PanelInteraction } from "./panel/core.js";
 import "./panel/sklad.js";
@@ -32,6 +22,7 @@ import "./panel/autosliv.js";
 import "./panel/mp.js";
 import "./panel/meeting.js";
 import "./panel/remind.js";
+import "./panel/network.js";
 import { initTwink } from "./twink/scheduler.js";
 import { initWarehouse } from "./warehouse/scheduler.js";
 import { initLogCheck } from "./logcheck/scheduler.js";
@@ -40,28 +31,7 @@ import { CONFIRM_PREFIX, MARK_PREFIX } from "./activity/render.js";
 import { REMIND_OFF_BUTTON_ID, handleConfirmButton, handleMarkButton, initActivity } from "./activity/service.js";
 import { CANCEL_BUTTON_PREFIX, handleCancelButton, initCaptTracker } from "./captTracker/index.js";
 
-interface Command {
-  data: { name: string };
-  execute: (interaction: ChatInputCommandInteraction) => Promise<void>;
-}
-
-const commands = new Map<string, Command>([
-  [startSession.data.name, startSession],
-  [stopSession.data.name, stopSession],
-  [captAdmin.data.name, captAdmin],
-  [announce.data.name, announce],
-  [mp.data.name, mp],
-  [meeting.data.name, meeting],
-  [snew.data.name, snew],
-  [sedit.data.name, sedit],
-  [lcheck.data.name, lcheck],
-  [remind.data.name, remind],
-  [help.data.name, help],
-  [sklad.data.name, sklad],
-  [twink.data.name, twink],
-  [autosliv.data.name, autosliv],
-  [autoslivAdmin.data.name, autoslivAdmin],
-]);
+const commands = new Map<string, Command>(commandModules.map((m) => [m.data.name, m]));
 
 const client = new Client({
   intents: [
@@ -85,6 +55,11 @@ process.on("unhandledRejection", (reason) => {
 });
 process.on("uncaughtException", (err) => {
   console.error("[discord-bot] Необработанное исключение (процесс не остановлен):", err);
+});
+
+// Новый сервер получает команды сразу (если он не фракционный): глобальных команд больше нет, см. network/commandSync.ts.
+client.on(Events.GuildCreate, (guild) => {
+  syncGuildCommands(client, guild.id).catch((err) => console.error(`[discord-bot] Не удалось зарегистрировать команды на сервере ${guild.id}:`, err));
 });
 
 client.once(Events.ClientReady, (c) => {
@@ -116,6 +91,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
   if (interaction.isChatInputCommand()) {
     const command = commands.get(interaction.commandName);
     if (!command) return;
+    if (isFactionServer(interaction.guildId) && !FACTION_SERVER_COMMAND_NAMES.has(interaction.commandName)) {
+      await interaction.reply({ content: "Эта команда работает только на управляющем сервере.", ephemeral: true }).catch(() => {});
+      return;
+    }
 
     try {
       await command.execute(interaction);
