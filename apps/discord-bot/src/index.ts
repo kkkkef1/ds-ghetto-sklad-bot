@@ -11,6 +11,7 @@ import * as sedit from "./commands/sedit.js";
 import { commandModules, FACTION_SERVER_COMMAND_NAMES, type Command } from "./commands/registry.js";
 import { syncGuildCommands } from "./network/commandSync.js";
 import * as remind from "./commands/remind.js";
+import * as autosliv from "./commands/autosliv.js";
 import { isFactionServer } from "./network/store.js";
 import { initChannelArchive } from "./archive/sessionChannels.js";
 import { handlePanelInteraction, isPanelInteraction, type PanelInteraction } from "./panel/core.js";
