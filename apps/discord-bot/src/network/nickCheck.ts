@@ -4,10 +4,12 @@
 // nickRule.ts и отправляет отчёт в канал «Проверка ников каптеров» управляющего сервера. Запускается кнопкой
 // в панели /network («Проверить ники» у фракционного сервера или у управляющего — сразу по всем его серверам).
 // Игрокам при этом ничего не пишется, никого не выгоняют: это только проверка и отчёт для админов.
+// Выключатели функции «Ники» (общий и на сервере) принудительную проверку не блокируют: они нужны для
+// автоматических проверок, а здесь админ запускает проверку сам.
 
 import { escapeMarkdown, type Client } from "discord.js";
 import { checkNick } from "./nickRule.js";
-import { featureOn, getServer, listServers, routeChannel, type FactionServer } from "./store.js";
+import { getServer, listServers, routeChannel, type FactionServer } from "./store.js";
 
 export interface NickIssue {
   userId: string;
@@ -42,9 +44,6 @@ export async function scanNicks(client: Client, serverGuildId: string): Promise<
   const server = getServer(serverGuildId);
   if (!server) return { ok: false, text: "Такого фракционного сервера нет в сети." };
   const name = client.guilds.cache.get(serverGuildId)?.name ?? serverGuildId;
-  if (!featureOn("nickCheck", serverGuildId)) {
-    return { ok: false, text: `«${name}»: проверка ников выключена (глобально или на этом сервере). Включите её кнопкой «Ники».` };
-  }
   if (!server.captureRoleId) return { ok: false, text: `«${name}»: не задана роль Capture.` };
   if (running.has(serverGuildId)) return { ok: false, text: `«${name}»: проверка уже идёт.` };
   const wait = (lastRun.get(serverGuildId) ?? 0) + COOLDOWN_MS - Date.now();
@@ -160,8 +159,8 @@ export async function runForcedNickCheck(client: Client, serverGuildIds: string[
   return out;
 }
 
-/** Фракционные серверы управляющего сервера, на которых проверку можно запустить (функция включена, роль Capture задана). */
+/** Фракционные серверы управляющего сервера, на которых проверку можно запустить (задана роль Capture). */
 export const hubNickServers = (hubGuildId: string): string[] =>
   listServers(hubGuildId)
-    .filter((s) => featureOn("nickCheck", s.guildId) && s.captureRoleId)
+    .filter((s) => s.captureRoleId)
     .map((s) => s.guildId);

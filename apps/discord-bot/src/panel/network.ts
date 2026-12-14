@@ -168,7 +168,7 @@ function serverScreen(client: Client, gid: string): Screen {
     `Голосовой канал собраний: ${channelLabel(client, s.meetingVoiceChannelId)}`,
     "",
     "**Функции на этом сервере:**",
-    ...FEATURES.map((f) => `${onOff(s.features[f.key])} ${f.title}${globalFeature(f.key) ? "" : " _(выключено глобально)_"}`),
+    ...FEATURES.map((f) => `${onOff(featureOn(f.key, gid))} ${f.title}${!globalFeature(f.key) ? " — **выключено глобально** (Сеть › Функции), на этом сервере не работает" : !s.features[f.key] ? " — выключено на этом сервере" : ""}`),
     ...(probs.length ? ["", "⚠️ **Не хватает:**", ...probs.map((p) => `• ${p}`)] : []),
   ];
   const factionSelect = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
@@ -363,7 +363,7 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
       const ids = forHub ? hubNickServers(a1) : [a1];
       if (forHub && !getHub(a1)) return void (await fail(interaction, "Управляющий сервер не найден."));
       if (!forHub && !getServer(a1)) return void (await fail(interaction, "Фракционный сервер не найден."));
-      if (!ids.length) return void (await fail(interaction, "Нет серверов, где можно запустить проверку: нужна включённая функция «Ники» и заданная роль Capture."));
+      if (!ids.length) return void (await fail(interaction, "Нет серверов, где можно запустить проверку: ни у одного фракционного сервера не задана роль Capture."));
       await btnI.deferUpdate();
       const lines = await runForcedNickCheck(client, ids.slice(0, 15), interaction.user.id);
       if (ids.length > 15) lines.push(`… и ещё серверов: ${ids.length - 15} (запустите их по одному).`);
