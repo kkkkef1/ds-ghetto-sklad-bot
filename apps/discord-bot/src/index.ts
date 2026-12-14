@@ -40,6 +40,7 @@ const client = new Client({
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent, // required to read plain-text log dumps, not just slash commands
     GatewayIntentBits.DirectMessages, // код Google Authenticator для входа на сайт приходит владельцем в личку
+    GatewayIntentBits.GuildVoiceStates, // кто в голосовом канале или на трибуне собрания (автоподтверждение присутствия); не привилегированный
     GatewayIntentBits.GuildMembers, // привилегированный: список админов по ролям для проверки присутствия МП (включить в Developer Portal)
   ],
   partials: [Partials.Channel, Partials.Message],

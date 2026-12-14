@@ -84,3 +84,8 @@ export async function fail(interaction: Updatable, text: string): Promise<void> 
   if (interaction.deferred || interaction.replied) await interaction.followUp({ content, ephemeral: true });
   else await interaction.reply({ content, ephemeral: true });
 }
+
+/** То же, что `show`, но для случая, когда нажатие уже подтверждено через `deferUpdate()` (долгое действие). */
+export async function showDeferred(interaction: Updatable, screen: Screen): Promise<void> {
+  await interaction.editReply({ content: clip(screen.content), components: screen.components, allowedMentions: { parse: [] as never[] } });
+}

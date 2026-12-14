@@ -10,6 +10,8 @@
 //   4. сразу после начала — проверка присутствия в N2 для старшего (кнопки «был / не был»);
 //   5. итоги в N1: как только старший подтвердил всех, либо через час после
 //      начала (тогда неподтверждённые помечены, а сообщение дальше редактируется).
+//   6. собрания: пока идёт окно собрания, бот замеряет голосовой канал (voice.ts) и тем, кто пробыл в нём
+//      достаточно, сам ставит «был»; старший может изменить любое решение.
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Events, type ButtonInteraction, type Client, type GuildMember, type TextChannel } from "discord.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
@@ -44,6 +46,7 @@ import {
   wasReminderNoticed,
 } from "./store.js";
 import { addDaysToKey, formatDateTime, mskDateKey, mskToUtcMs, MINUTE_MS, weekdayOfKey } from "./time.js";
+import { inVoiceWindow, meetingVoiceTarget, readVoiceMembers, recordVoice, voiceNewlyPresent } from "./voice.js";
 
 const TICK_MS = 20_000;
 const REMINDER_BEFORE_MS = 30 * MINUTE_MS;
@@ -311,6 +314,19 @@ async function tryStage(occ: Occurrence, stage: string, fn: () => Promise<void>)
   }
 }
 
+/** Перерисовывает сообщение старшему в N2 и итоги в N1 после того, как бот сам поставил «был» по голосовому каналу. */
+async function syncAfterVoice(occ: Occurrence): Promise<void> {
+  const settings = getGuildSettings(occ.guildId);
+  if (occ.reportMessages.length) {
+    const channel = await getChannel(settings.reportChannelId);
+    if (!channel) throw new Error("канал N2 недоступен");
+    await syncPages(channel, occ.reportMessages, renderReportPages(occ, settings.seniorRoleId, !!occ.buttonsLocked), []);
+  }
+  if (occ.summaryDone || allConfirmed(occ)) await syncSummary(occ);
+  occ.voiceDirty = false;
+  persist();
+}
+
 /**
  * Личные напоминания в ЛС тем, кто на момент «за 15 минут» отмечен «Буду» (кроме отключивших напоминания).
  * В самом первом сообщении человеку добавляется подсказка, как отключить напоминания; кнопка отключения есть в каждом.
@@ -371,6 +387,20 @@ async function processOccurrence(occ: Occurrence, now: number): Promise<void> {
     return;
   }
 
+  // 1b. собрание: замер голосового канала (кто сейчас в канале собраний на фракционном сервере)
+  if (client && occ.kind === "meeting" && inVoiceWindow(occ, now)) {
+    try {
+      const target = meetingVoiceTarget(occ);
+      const members = target ? readVoiceMembers(client, target) : null;
+      if (members) {
+        recordVoice(occ, members, now);
+        persist();
+      }
+    } catch (err) {
+      console.error(`[activity] Не удалось замерить голосовой канал собрания (${occ.id}):`, err);
+    }
+  }
+
   // 2. напоминание: только если анонс вышел раньше, чем за 30 минут до начала
   if (!occ.reminderDone && now >= occ.startAt - REMINDER_BEFORE_MS) {
     if (now < occ.startAt && occ.announce.postedAt < occ.startAt - REMINDER_BEFORE_MS) {
@@ -409,6 +439,23 @@ async function processOccurrence(occ: Occurrence, now: number): Promise<void> {
   // 5. итоги в N1: сразу после начала напоминание превращается в итоги, дальше они обновляются по мере отметки старшим
   if (!occ.summaryDone && now >= occ.startAt + REPORT_AFTER_MS) {
     await tryStage(occ, "summary", () => syncSummary(occ));
+  }
+
+  // 5a. собрание: тем, кто пробыл в голосовом канале достаточно, ставим «был» и обновляем сообщение старшему и итоги
+  if (occ.kind === "meeting" && occ.adminIds) {
+    const ids = voiceNewlyPresent(occ);
+    if (ids.length) {
+      occ.voiceApplied ??= {};
+      for (const id of ids) {
+        occ.voiceApplied[id] = true;
+        occ.confirm[id] = "present";
+      }
+      // Как и при нажатии кнопки старшим: если теперь отмечены все, запоминаем момент (от него идут 30 минут до отключения кнопок).
+      occ.confirmedAllAt = allConfirmed(occ) ? (occ.confirmedAllAt ?? Date.now()) : null;
+      occ.voiceDirty = true;
+      persist();
+    }
+    if (occ.voiceDirty) await tryStage(occ, "voiceSync", () => syncAfterVoice(occ));
   }
 
   // 5b. через час после начала итоги получают окончательный вид (неотмеченные — поимённо)

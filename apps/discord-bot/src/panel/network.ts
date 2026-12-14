@@ -39,7 +39,8 @@ import { KNOWN_FACTIONS } from "../warehouse/store.js";
 import { shortFactionName } from "../logcheck/report.js";
 import { registerPanel, type Panel, type PanelInteraction } from "./core.js";
 import { channelSelectRow } from "./shared.js";
-import { btn, buildModal, fail, row, show, withNote, type Screen } from "./ui.js";
+import { btn, buildModal, fail, row, show, showDeferred, withNote, type Screen } from "./ui.js";
+import { hubNickServers, runForcedNickCheck } from "../network/nickCheck.js";
 
 const ID = "nw";
 const P = `pn:${ID}:`;
@@ -114,7 +115,7 @@ function hubScreen(client: Client, gid: string): Screen {
     components.push(channelSelectRow(`${P}rpick:${gid}:${r.key}`, `${r.title}: выбрать канал`));
   }
   lines.push("", "Выпадающий список показывает каналы сервера, где открыта панель. Админские каналы бот проверяет: если канал виден всем (@everyone), он предупредит.");
-  components.push(row(btn(`${P}cf:hrm:${gid}`, "Убрать из сети", ButtonStyle.Danger), btn(`${P}hubs`, "◀ К списку")));
+  components.push(row(btn(`${P}nickrunhub:${gid}`, "🔍 Проверить ники всех серверов", ButtonStyle.Primary), btn(`${P}cf:hrm:${gid}`, "Убрать из сети", ButtonStyle.Danger), btn(`${P}hubs`, "◀ К списку")));
   return { content: lines.join("\n"), components };
 }
 
@@ -149,6 +150,7 @@ function problems(s: FactionServer): string[] {
   if (featureOn("meetingPresence", s.guildId)) {
     if (!s.meetingVoiceChannelId) out.push("присутствие: не задан голосовой канал собраний");
     if (!s.factionCode) out.push("присутствие: не выбрана фракция");
+    if (!s.pingRoleIds.length) out.push("присутствие: не заданы роли для пинга (по ним бот понимает, какое собрание проходит в этом канале)");
   }
   return out;
 }
@@ -188,6 +190,7 @@ function serverScreen(client: Client, gid: string): Screen {
       ),
       row(
         ...FEATURES.map((f) => btn(`${P}stoggle:${f.key}:${gid}`, `${s.features[f.key] ? "⏸" : "▶"} ${f.key === "nickCheck" ? "Ники" : "Присутствие"}`, s.features[f.key] ? ButtonStyle.Secondary : ButtonStyle.Success)),
+        btn(`${P}nickrun:${gid}`, "🔍 Проверить ники", ButtonStyle.Primary),
         btn(`${P}cf:srm:${gid}`, "Убрать из сети", ButtonStyle.Danger),
         btn(`${P}srvs`, "◀ К списку")
       ),
@@ -351,6 +354,21 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
       if (!s || !FEATURES.some((f) => f.key === key)) return void (await fail(interaction, "Сервер или функция не найдены."));
       setServerFeature(a2, key, !s.features[key]);
       return show(interaction, withNote(serverScreen(client, a2), `✅ ${featureTitle(key)} на этом сервере: ${getServer(a2)!.features[key] ? "включено" : "выключено"}.`));
+    }
+    case "nickrun":
+    case "nickrunhub": {
+      // Долгое действие (загрузка участников): сначала подтверждаем нажатие, потом перерисовываем панель.
+      const btnI = interaction as ButtonInteraction;
+      const forHub = action === "nickrunhub";
+      const ids = forHub ? hubNickServers(a1) : [a1];
+      if (forHub && !getHub(a1)) return void (await fail(interaction, "Управляющий сервер не найден."));
+      if (!forHub && !getServer(a1)) return void (await fail(interaction, "Фракционный сервер не найден."));
+      if (!ids.length) return void (await fail(interaction, "Нет серверов, где можно запустить проверку: нужна включённая функция «Ники» и заданная роль Capture."));
+      await btnI.deferUpdate();
+      const lines = await runForcedNickCheck(client, ids.slice(0, 15), interaction.user.id);
+      if (ids.length > 15) lines.push(`… и ещё серверов: ${ids.length - 15} (запустите их по одному).`);
+      const back = forHub ? hubScreen(client, a1) : serverScreen(client, a1);
+      return showDeferred(btnI, withNote(back, ["🔍 **Принудительная проверка ников**", ...lines].join("\n")));
     }
     case "ptoggle": {
       const s = getServer(a1);

@@ -3,6 +3,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, escapeMarkdown } from "discord.js";
 import type { Occurrence } from "./store.js";
 import { addDaysToKey, formatDateTime, mskDateKey } from "./time.js";
+import { voiceMinutes } from "./voice.js";
 
 /** customId кнопок «Буду / Не буду» на анонсе: act_m:<id>:y|n */
 export const MARK_PREFIX = "act_m:";
@@ -218,6 +219,13 @@ function confirmText(occ: Occurrence, userId: string): string {
   return c === "present" ? "🟢 был" : c === "absent" ? "🔴 не был" : "ожидает";
 }
 
+/** Сколько человек провёл в голосовом канале собрания (пусто, если бот не вёл замеры). */
+function voiceText(occ: Occurrence, userId: string): string {
+  const min = voiceMinutes(occ, userId);
+  if (min === null) return "";
+  return min > 0 ? ` | 🎙 ${min} мин` : " | 🎙 не было в канале";
+}
+
 export function renderReportPages(occ: Occurrence, seniorRoleId: string | null, locked = false): Page[] {
   const ping = seniorRoleId ? `<@&${seniorRoleId}>\n` : "";
   const ids = sortedAdminIds(occ);
@@ -243,7 +251,7 @@ export function renderReportPages(occ: Occurrence, seniorRoleId: string | null, 
   for (let start = 0; start < ids.length; start += ADMINS_PER_PAGE) {
     const chunk = ids.slice(start, start + ADMINS_PER_PAGE);
     const lines = chunk.map(
-      (id) => `• **${adminName(occ, id)}** — отметка: ${markText(occ, id)} | итог: ${confirmText(occ, id)}`
+      (id) => `• **${adminName(occ, id)}** — отметка: ${markText(occ, id)} | итог: ${confirmText(occ, id)}${voiceText(occ, id)}`
     );
     const head =
       start === 0
