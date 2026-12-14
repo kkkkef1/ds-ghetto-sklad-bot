@@ -1,6 +1,6 @@
 // ===================== ИТОГИ СУТОК ИЗ ФАЙЛА ОБЩЕГО ЛОГА =====================
 //
-// Читает файл суток построчно (rawlog.ts) и собирает счётчики по фракциям из /factions
+// Читает файл суток построчно (rawlog.ts) и собирает счётчики по фракциям из /sklad → «Фракции»
 // в том же виде FactionResult, что и режим legacy: дальше работают те же сводка, история и недельная сводка.
 
 import { KNOWN_FACTIONS, getFactions } from "../warehouse/store.js";
@@ -13,7 +13,7 @@ import { WordMatcher } from "./words.js";
 
 const norm = (s: string): string => s.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
 
-/** Итоги суток по файлу: по фракциям из /factions и признак ВЗХ (хаммер вывезла любая фракция, даже не из списка). */
+/** Итоги суток по файлу: по фракциям из /sklad → «Фракции» и признак ВЗХ (хаммер вывезла любая фракция, даже не из списка). */
 export async function buildDayFromFile(dateKey: string): Promise<{ results: FactionResult[]; vzh: VzhStatus; rows: number }> {
   const factions = getFactions();
   const results = factions.map((f) => newFactionResult(f.code, shortFactionName(f.code, f.name)));

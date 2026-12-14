@@ -7,7 +7,7 @@ import { rescheduleOccurrence } from "../activity/service.js";
 import { getOccurrence } from "../activity/store.js";
 import { formatDateTime, mskDateKey, mskToUtcMs, parseDateInput, parseTime } from "../activity/time.js";
 
-// Подсказки со списком предстоящих собраний — те же, что у /meeting cancel.
+// Подсказки со списком предстоящих собраний — те же, что у /meeting → «Отменить собрание».
 export { autocomplete } from "./meeting.js";
 
 export const data = new SlashCommandBuilder()

@@ -4,9 +4,9 @@
 //   • создатель — всё, включая управление списком модераторов;
 //   • модераторы — все серьёзные настройки (каналы, роли, счётчики, /announce)
 //     и работа с любыми серверами бота;
-//   • админы сервера (Manage Server либо роли админов из /mp setup) — повседневные
+//   • админы сервера (Manage Server либо роли админов из /mp → «Каналы и роли») — повседневные
 //     команды МП и собраний, но только на своём сервере.
-// Остальное (/capt summary, /meeting list, /sliv) открыто всем.
+// Остальное (/capt, /meeting, /sliv) открыто всем.
 
 import { PermissionFlagsBits, type ChatInputCommandInteraction } from "discord.js";
 import { getMember, isAdminMember } from "./activity/service.js";

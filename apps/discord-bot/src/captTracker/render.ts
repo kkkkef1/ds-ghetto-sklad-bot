@@ -92,7 +92,7 @@ export function buildCaptContent(opts: BuildCaptContentOptions): string {
   return lines.join("\n");
 }
 
-/** Standalone "current capt count" message for the /capt summary command — same look, no ping. */
+/** Standalone "current capt count" message for the /capt command — same look, no ping. */
 export function buildSummaryContent(dayKey: string, dayCounts: DayCounts): string {
   const lines: string[] = [];
   lines.push(DIVIDER);

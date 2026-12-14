@@ -1,37 +1,19 @@
-// /remind — личные напоминания в ЛС за 15 минут до начала МП и собраний.
-// Напоминание получает только тот, кто нажал «Буду». Команда доступна всем и работает в личных сообщениях с ботом.
+// /remind — личные напоминания в ЛС за 15 минут до начала МП и собраний (получает тот, кто нажал «Буду»).
+// Включение и выключение — в панели на кнопках (panel/remind.ts). Доступна всем, работает и в личных сообщениях с ботом.
 
 import { SlashCommandBuilder, type ButtonInteraction, type ChatInputCommandInteraction } from "discord.js";
-import { isReminderOff, setReminderOff } from "../activity/store.js";
+import { setReminderOff } from "../activity/store.js";
+import { openPanel } from "../panel/core.js";
 
 export const data = new SlashCommandBuilder()
   .setName("remind")
   .setDescription("Личные напоминания в ЛС за 15 минут до МП и собрания, где вы нажали «Буду»")
-  .setDMPermission(true)
-  .addSubcommand((sc) => sc.setName("off").setDescription("Больше не присылать мне напоминания в ЛС"))
-  .addSubcommand((sc) => sc.setName("on").setDescription("Снова присылать мне напоминания в ЛС"))
-  .addSubcommand((sc) => sc.setName("status").setDescription("Включены ли напоминания для меня"));
+  .setDMPermission(true);
 
-const OFF_TEXT = "🔕 Напоминания отключены. Вернуть их можно командой `/remind on`.";
-const ON_TEXT = "🔔 Напоминания включены: за 15 минут до начала бот напишет вам в ЛС, если вы нажали «Буду».";
+const OFF_TEXT = "🔕 Напоминания отключены. Вернуть их можно командой `/remind`.";
 
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
-  const sub = interaction.options.getSubcommand();
-  const userId = interaction.user.id;
-  if (sub === "off") {
-    setReminderOff(userId, true);
-    await interaction.reply({ content: OFF_TEXT, ephemeral: true });
-  } else if (sub === "on") {
-    setReminderOff(userId, false);
-    await interaction.reply({ content: ON_TEXT, ephemeral: true });
-  } else {
-    await interaction.reply({
-      content: isReminderOff(userId)
-        ? "Напоминания для вас **отключены**. Включить: `/remind on`."
-        : "Напоминания для вас **включены**: за 15 минут до начала бот пишет в ЛС тем, кто нажал «Буду». Отключить: `/remind off`.",
-      ephemeral: true,
-    });
-  }
+  await openPanel("rm", interaction);
 }
 
 /** Кнопка «Не напоминать больше» под личным напоминанием. */

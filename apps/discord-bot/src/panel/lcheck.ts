@@ -1,4 +1,4 @@
-// ===================== ПАНЕЛЬ «ПРОВЕРКА ЛОГОВ» (/lcheck panel) =====================
+// ===================== ПАНЕЛЬ «ПРОВЕРКА ЛОГОВ» (/lcheck) =====================
 //
 // Сводка по логам за сутки: канал и время запуска, недельная сводка, список слов, ручные проверки.
 // Доступ: создатель и модераторы, любой сервер. Старые подкоманды /lcheck пока работают как раньше.
@@ -11,7 +11,8 @@ import { minuteLabel, modeLabel, renderStatus } from "../commands/lcheck.js";
 import { kickLive, updateLiveNow } from "../logcheck/live.js";
 import { isLogCheckRunning, summarize } from "../logcheck/runner.js";
 import { shortFactionName } from "../logcheck/report.js";
-import { buildWeeklyFor, runDay, runWeek } from "../logcheck/scheduler.js";
+import { buildPeriodFor, buildWeeklyFor, postPeriod, runDay, runWeek } from "../logcheck/scheduler.js";
+import { MAX_PERIOD_DAYS } from "../logcheck/period.js";
 import { addWord, getSettings, getWords, isDayDone, isWeekDone, removeWord, resetWords, setChannel, setEnabled, setMode, setStartMinute, setWeeklyEnabled } from "../logcheck/store.js";
 import { mondayOf } from "../logcheck/weekly.js";
 import { normalizeWordInput } from "../logcheck/words.js";
@@ -48,8 +49,8 @@ function homeScreen(): Screen {
   return {
     content: lines.join("\n"),
     components: [
-      row(btn(`${P}chan`, "Канал и время", ButtonStyle.Primary), btn(`${P}week:0`, "Недельная сводка"), btn(`${P}words:0`, "Слова"), btn(`${P}run:0`, "Проверить сейчас", ButtonStyle.Success)),
-      row(btn(`${P}full`, "Подробный статус"), btn(`${P}mode`, s.mode === "live" ? "Режим: → legacy" : "Режим: → live", ButtonStyle.Secondary), btn(`${P}toggle`, s.enabled ? "⏸ Выключить" : "▶ Включить", s.enabled ? ButtonStyle.Danger : ButtonStyle.Success), btn(`${P}upd`, "🔄 Обновить сейчас", ButtonStyle.Primary, s.mode !== "live")),
+      row(btn(`${P}chan`, "Канал и время", ButtonStyle.Primary), btn(`${P}week:0`, "Недельная сводка"), btn(`${P}words:0`, "Слова"), btn(`${P}run:0`, "Проверить сейчас", ButtonStyle.Success), btn(`${P}per:0`, "Активность за период")),
+      row(btn(`${P}full`, "Подробный статус"), btn(`${P}mode`, s.mode === "live" ? "Режим: → legacy" : "Режим: → live", ButtonStyle.Secondary), btn(`${P}toggle`, s.enabled ? "⏸ Выключить" : "▶ Включить", s.enabled ? ButtonStyle.Danger : ButtonStyle.Success), btn(`${P}upd`, "🔄 Обновить сейчас", ButtonStyle.Primary, s.mode !== "live"), btn("pn:sk:fact", "Фракции")),
     ],
   };
 }
@@ -122,13 +123,52 @@ function runScreen(post: boolean): Screen {
   };
 }
 
+function perScreen(post: boolean): Screen {
+  const f = post ? 1 : 0;
+  return {
+    content: [
+      "⚙️ **Проверка логов › Активность за период**",
+      `Сводка по всем показателям (войны, ВЗХ, черный рынок, ган-шоп, GW, ограбления, поезд, поставки) за любой период до ${MAX_PERIOD_DAYS} суток из накопленных данных. Сайт не читается, очередь не занимается — считается мгновенно.`,
+      `Результат: ${post ? "📣 в канал сводок" : "👤 только вам"}. Кнопка слева переключает.`,
+    ].join("\n"),
+    components: [row(btn(`${P}per:${post ? 0 : 1}`, post ? "Результат: в канал 📣" : "Результат: только мне 👤", ButtonStyle.Primary), btn(`${P}ask:pdate:${f}`, "Указать период…", ButtonStyle.Success), back())],
+  };
+}
+
+/** Активность за период из накопленных итогов (как /lcheck → «Активность за период»). */
+async function startPeriod(i: ModalSubmitInteraction, fromRaw: string, toRaw: string, factionRaw: string, post: boolean): Promise<void> {
+  const now = Date.now();
+  const yesterday = addDaysToKey(mskDateKey(now), -1);
+  const from = parseDateInput(fromRaw, now);
+  const to = toRaw ? parseDateInput(toRaw, now) : yesterday;
+  if (!from || !to) return void (await fail(i, "Не разобрал дату. Формат: дд.мм.гггг, например 01.12.2026."));
+  if (from > to) return void (await fail(i, "Начало периода позже конца. Укажите сначала раннюю дату, потом позднюю."));
+  if (to > yesterday) return void (await fail(i, "Сутки до конца периода ещё не закончились: можно запросить только прошедшие дни (до вчера включительно)."));
+  const span = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+  if (span > MAX_PERIOD_DAYS) return void (await fail(i, `Период слишком длинный: ${span} суток, максимум ${MAX_PERIOD_DAYS}.`));
+  const faction = factionRaw ? resolveFaction(factionRaw) : null;
+  if (factionRaw && !faction) return void (await fail(i, `Не знаю такую фракцию: «${factionRaw}». Пишите название как в списке (например Bloods).`));
+  const result = buildPeriodFor(from, to, faction);
+  if (!result) return void (await fail(i, "Не выбрано ни одной фракции (кнопка «Фракции») или выбранной нет в списке проверяемых."));
+  if (post && !getSettings().channelId) return void (await fail(i, "Канал для сводок не задан. Выберите результат «только мне» или задайте канал."));
+
+  await i.deferReply({ ephemeral: true });
+  if (post) {
+    const delivered = await postPeriod(i.client, from, to, result.messages).catch(() => false);
+    await i.editReply(delivered ? `Активность за ${formatDateKey(from)} – ${formatDateKey(to)} отправлена в канал.` : "Не удалось отправить в канал: проверьте канал сводок.");
+    return;
+  }
+  await i.editReply({ content: result.messages[0].slice(0, 1990), allowedMentions: { parse: [] } });
+  for (const message of result.messages.slice(1, 5)) await safeFollowUp(i as never, { content: message, ephemeral: true, allowedMentions: { parse: [] } });
+}
+
 function confirmScreen(text: string, yesId: string, noId: string): Screen {
   return { content: text, components: [row(btn(yesId, "Подтвердить", ButtonStyle.Danger), btn(noId, "Отмена"))] };
 }
 
 // ===================== ЗАПУСКИ =====================
 
-/** Проверка за сутки: условия те же, что у /lcheck run. dateKey 'y' — вчера. */
+/** Проверка за сутки: условия те же, что у /lcheck → «Проверить сейчас». dateKey 'y' — вчера. */
 async function startDay(i: RunI, dateArg: string, post: boolean, faction: string | null, confirmed: boolean): Promise<void> {
   const owner = ownerId();
   if (!owner) return void (await fail(i, "Не задан WH_OWNER_ID в .env — боту некуда присылать запрос кода входа."));
@@ -251,6 +291,8 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
       return;
     case "run":
       return show(interaction, runScreen(a1 === "1"));
+    case "per":
+      return show(interaction, perScreen(a1 === "1"));
     case "go":
       if (a1 === "day") return void (await startDay(interaction as ButtonInteraction, a3, a2 === "1", args[4] && args[4] !== "all" ? args[4] : null, false));
       if (a1 === "week") return void (await startWeek(interaction as ButtonInteraction, "last", a2 === "1", false));
@@ -286,6 +328,16 @@ async function handleAsk(i: ButtonInteraction, kind: string, arg: string): Promi
         await i.showModal(
           buildModal(`${P}m:rdate:${arg}`, "Проверка за дату", [
             { id: "date", label: "Дата (дд.мм.гггг или дд.мм)", required: true, maxLength: 10 },
+            { id: "faction", label: "Только эта фракция (пусто — все)", placeholder: "например Bloods", maxLength: 40 },
+          ])
+        )
+      );
+    case "pdate":
+      return void (
+        await i.showModal(
+          buildModal(`${P}m:pdate:${arg}`, "Активность за период", [
+            { id: "from", label: "С даты (включительно): дд.мм.гггг", required: true, maxLength: 10 },
+            { id: "to", label: "По дату (пусто — вчера)", maxLength: 10 },
             { id: "faction", label: "Только эта фракция (пусто — все)", placeholder: "например Bloods", maxLength: 40 },
           ])
         )
@@ -329,6 +381,8 @@ async function handleModal(i: ModalSubmitInteraction, kind: string, arg: string)
       if (raw && !faction) return void (await fail(i, `Не знаю такую фракцию: «${raw}». Пишите название как в списке (например Bloods).`));
       return void (await startDay(i, dateKey, arg === "1", faction, false));
     }
+    case "pdate":
+      return void (await startPeriod(i, get("from"), get("to"), get("faction"), arg === "1"));
     case "wdate": {
       const picked = parseDateInput(get("date"), Date.now());
       if (!picked) return void (await fail(i, "Не разобрал дату. Формат: дд.мм.гггг, например 17.11.2026."));

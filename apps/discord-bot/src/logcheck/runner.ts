@@ -45,7 +45,7 @@ export interface LogCheckResult {
   notices: string[];
 }
 
-/** Номер сборки модуля: видно в /lcheck status, какой код запущен. */
+/** Номер сборки модуля: видно в /lcheck → «Подробный статус», какой код запущен. */
 export const LC_BUILD_ID = "2026-12-13.r9";
 
 let running = false;
@@ -70,9 +70,9 @@ async function runLocked(day: DayWindow, io: OperatorIO, opts: { onlyFactions?: 
   let vzh: VzhStatus = "no";
 
   try {
-    if (!warehouse.factions.length) throw new Error("Не выбрано ни одной фракции (/factions).");
+    if (!warehouse.factions.length) throw new Error("Не выбрано ни одной фракции (/sklad → «Фракции»).");
     const factions = opts.onlyFactions?.length ? getFactions().filter((f) => opts.onlyFactions!.includes(f.code)) : getFactions();
-    if (!factions.length) throw new Error("Выбранная фракция не входит в список проверяемых (/factions).");
+    if (!factions.length) throw new Error("Выбранная фракция не входит в список проверяемых (/sklad → «Фракции»).");
 
     const cfg = loadSiteConfig();
     session = await SiteSession.open(cfg, io);
@@ -138,7 +138,7 @@ async function runLocked(day: DayWindow, io: OperatorIO, opts: { onlyFactions?: 
   return { day, results, vzh, messages: buildSummary(day.dateKey, results, vzh), notices, ok: results.every((r) => !r.error) && vzh !== "unknown" };
 }
 
-/** Короткая сводка для личного сообщения владельцу и /lcheck status. */
+/** Короткая сводка для личного сообщения владельцу и /lcheck → «Подробный статус». */
 export function summarize(r: LogCheckResult): string {
   const lines = [`Сутки ${formatDateKey(r.day.dateKey)} (сборка ${LC_BUILD_ID}):`];
   for (const f of r.results) {

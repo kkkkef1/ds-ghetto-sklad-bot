@@ -5,7 +5,7 @@
 // Логика расширения «Twink Checker» перенесена без изменений; добавлено:
 //   • пауза перед каждым нажатием (по умолчанию 5000 мс, не меньше 4000);
 //   • не нажимать «(ч)» у тех, чьи ID уже встретились (отключается);
-//   • капча / сброс сессии → пауза, сообщение владельцу, продолжение командой /twink resume;
+//   • капча / сброс сессии → пауза, сообщение владельцу, продолжение командой /twink → «Запуск и ход»;
 //   • состояние сохраняется в файл: после перезапуска бота проверка идёт дальше с того же места;
 //   • доступ к сайту через общую очередь со складом (siteLock.ts);
 //   • сообщение о ходе проверки в канале результатов, обновляется раз в 10 минут.
@@ -187,13 +187,13 @@ export interface StartOptions {
 }
 
 export function startRun(client: Client, opts: StartOptions): { ok: true } | { ok: false; reason: string } {
-  if (getRun()) return { ok: false, reason: "Проверка твинков уже идёт или стоит на паузе (/twink status)." };
+  if (getRun()) return { ok: false, reason: "Проверка твинков уже идёт или стоит на паузе (/twink → «Подробный статус»)." };
   if (!ownerId()) return { ok: false, reason: "Не задан WH_OWNER_ID в .env — боту некуда присылать запрос кода входа." };
-  if (!getSettings().channelId) return { ok: false, reason: "Не задан канал для результатов (/twink channel)." };
+  if (!getSettings().channelId) return { ok: false, reason: "Не задан канал для результатов (/twink → «Канал и расписание»)." };
   const factions = opts.onlyFactions?.length ? KNOWN_FACTIONS.filter((f) => opts.onlyFactions!.includes(f.code)) : getFactions();
-  if (!factions.length) return { ok: false, reason: "Не выбрано ни одной фракции (/factions)." };
+  if (!factions.length) return { ok: false, reason: "Не выбрано ни одной фракции (/sklad → «Фракции»)." };
   const noLink = factions.filter((f) => !linkFor(f.code));
-  if (noLink.length) return { ok: false, reason: `Нет ссылки на список участников для: ${noLink.map((f) => f.name).join(", ")} (/twink link).` };
+  if (noLink.length) return { ok: false, reason: `Нет ссылки на список участников для: ${noLink.map((f) => f.name).join(", ")} (/twink → «Ссылки на списки»).` };
 
   seenIds.clear();
   idChecks = 0;
@@ -254,7 +254,7 @@ export function resumeAfterRestart(client: Client): void {
   if (!run) return;
   seenIds.clear();
   run.seenIds.forEach((id) => seenIds.add(id));
-  if (run.status === "paused") return; // ждёт команды /twink resume
+  if (run.status === "paused") return; // ждёт команды /twink → «Запуск и ход»
   console.log(`[twink] Бот перезапущен посреди проверки (${run.id}) — продолжаю с того же места.`);
   launch(client);
 }
@@ -274,7 +274,7 @@ async function execute(client: Client, run: RunState, seq: number): Promise<void
   persist();
   lastProgressText = null;
   await updateProgress(client);
-  // Период обновления берётся из настроек при каждом круге, поэтому /twink options действует сразу.
+  // Период обновления берётся из настроек при каждом круге, поэтому /twink → «Паузы и переключатели» действует сразу.
   let ticking = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const scheduleTick = (): void => {
@@ -310,7 +310,7 @@ async function pause(client: Client, run: RunState, reason: string): Promise<voi
   await notifyOwner(
     client,
     `Проверка твинков приостановлена: ${reason}.\nВыполнено ${p.done} из ${p.total || "?"} (${p.percent}%). ` +
-      "Решите вопрос на сайте и продолжите командой /twink resume — проверка пойдёт с того же места. Остановить и опубликовать найденное: /twink stop."
+      "Решите вопрос на сайте и продолжите командой /twink → «Запуск и ход» — проверка пойдёт с того же места. Остановить и опубликовать найденное: /twink → «Запуск и ход»."
   );
   await updateProgress(client);
 }
@@ -454,7 +454,7 @@ async function processItem(session: SiteSession, page: Page, factionName: string
     persist();
     if (unreadInRow >= MAX_UNREAD_IN_ROW) {
       await reportUnreadDiagnostics(session, page, io);
-      run.unread = Math.max(0, (run.unread ?? 0) - 1); // этот игрок будет проверен заново после /twink resume
+      run.unread = Math.max(0, (run.unread ?? 0) - 1); // этот игрок будет проверен заново после /twink → «Запуск и ход»
       run.clicked--;
       unreadInRow = 0;
       throw new BlockedError(`окно со списком персонажей не открывается после нажатия «(ч)» (${MAX_UNREAD_IN_ROW} раза подряд) — подробности и скриншот отправил в личку`);
@@ -595,7 +595,7 @@ async function finish(client: Client, run: RunState, outcome: "done" | "stopped"
   }
   if (!delivered) {
     // Канал недоступен — результат не должен пропасть: отправляем владельцу в личку.
-    await notifyOwner(client, `Канал для результатов твинков недоступен (/twink channel). Результат проверки:\n${summary}`);
+    await notifyOwner(client, `Канал для результатов твинков недоступен (/twink → «Канал и расписание»). Результат проверки:\n${summary}`);
     for (const content of messages) await notifyOwner(client, content);
   }
 
@@ -606,7 +606,7 @@ async function finish(client: Client, run: RunState, outcome: "done" | "stopped"
   setRun(null);
 }
 
-/** Текст для /twink status. */
+/** Текст для /twink → «Подробный статус». */
 export function describeRun(): string {
   const run = getRun();
   if (!run) return "Сейчас проверка не идёт.";

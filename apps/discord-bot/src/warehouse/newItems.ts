@@ -67,7 +67,7 @@ export async function handleLimitReply(message: Message, ownerId: string): Promi
   const existing = getRules().find((r) => r.kind === "item" && !r.match.includes("*") && r.match.some((p) => pending.name.toLowerCase().includes(p.toLowerCase())));
   if (existing) {
     removePendingItem(refId!);
-    await message.reply(`Для «${pending.name}» уже есть правило «${existing.label}» (\`${existing.id}\`, лимит ${existing.limit}). Менять: /sklad rule set.`).catch(() => {});
+    await message.reply(`Для «${pending.name}» уже есть правило «${existing.label}» (\`${existing.id}\`, лимит ${existing.limit}). Менять: /sklad → «Правила».`).catch(() => {});
     return true;
   }
   const rule = addItemRule(pending.name, limit);
@@ -76,7 +76,7 @@ export async function handleLimitReply(message: Message, ownerId: string): Promi
   await message
     .reply(
       `Принято: «${rule.label}» — ${limit === 0 ? "не проверяется" : `лимит ${limit} за период`}. ` +
-        `Правило \`${saved?.id ?? rule.id}\`, изменить можно в /sklad rule set.`
+        `Правило \`${saved?.id ?? rule.id}\`, изменить можно в /sklad → «Правила».`
     )
     .catch(() => {});
   return true;

@@ -33,7 +33,7 @@ export function publishTimes(now: number): number[] {
   return result;
 }
 
-/** Следующая плановая публикация, ещё не выполненная (для /twink status). */
+/** Следующая плановая публикация, ещё не выполненная (для /twink → «Подробный статус»). */
 export function nextPublish(now: number): number | null {
   const s = getSettings();
   const today = mskDayStart(now);

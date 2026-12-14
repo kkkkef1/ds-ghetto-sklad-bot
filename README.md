@@ -56,8 +56,8 @@ pnpm --filter @workspace/discord-bot run dev               # запуск для
 
 После запуска в Discord:
 
-1. `/sklad channel` и `/twink channel` — каналы для результатов.
-2. `/sklad status` и `/twink status` — проверить расписание и настройки.
+1. `/sklad → «Канал и расписание»` и `/twink → «Канал и расписание»` — каналы для результатов.
+2. `/sklad → «Подробный статус»` и `/twink → «Подробный статус»` — проверить расписание и настройки.
 
 ## Обновление
 
@@ -102,7 +102,7 @@ cd /opt/bots/sklad-bot && sudo -u bots pnpm --filter @workspace/discord-bot run 
 
 ### 4. Проверить
 
-- `/sklad status`: в строке «Сборка» должен быть новый номер (задаётся в `warehouse/runner.ts`, `BUILD_ID`).
+- `/sklad → «Подробный статус»`: в строке «Сборка» должен быть новый номер (задаётся в `warehouse/runner.ts`, `BUILD_ID`).
   Старый номер значит, что обновление не дошло до сервера.
 - Логи: `sudo journalctl -u discord-bot-sliv -n 50 --no-pager`
 

@@ -1,33 +1,21 @@
+// /meeting — собрания фракций. Список (всем), регистрация, изменение и отмена — в панели на кнопках (panel/meeting.ts).
+// Быстрые команды остаются: /snew (регистрация) и /sedit (изменение даты и времени).
+
 import { SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction } from "discord.js";
 import { canManageServer } from "../access.js";
 import { openPanel } from "../panel/core.js";
-import { confirmAction, respond } from "../confirm.js";
-import { cancelOccurrence, createMeeting } from "../activity/service.js";
-import { getGuildSettings, getOccurrence, listOccurrences } from "../activity/store.js";
+import { createMeeting } from "../activity/service.js";
+import { getGuildSettings, listOccurrences } from "../activity/store.js";
 import { formatDateTime, mskToUtcMs, parseDateInput, parseTime } from "../activity/time.js";
 
 export const data = new SlashCommandBuilder()
   .setName("meeting")
-  .setDescription("Собрания фракций")
-  .setDMPermission(false)
-  .addSubcommand((sc) =>
-    sc
-      .setName("register")
-      .setDescription("Зарегистрировать собрание: анонс уйдёт в канал «Активити МП»")
-      .addRoleOption((o) => o.setName("faction").setDescription("Роль фракции (будет пингом)").setRequired(true))
-      .addStringOption((o) => o.setName("date").setDescription("Дата ДД.ММ или ДД.ММ.ГГГГ").setRequired(true))
-      .addStringOption((o) => o.setName("time").setDescription("Время по МСК, например 20:00").setRequired(true))
-  )
-  .addSubcommand((sc) =>
-    sc
-      .setName("cancel")
-      .setDescription("Отменить зарегистрированное собрание")
-      .addStringOption((o) =>
-        o.setName("meeting").setDescription("Собрание (выберите из подсказок)").setRequired(true).setAutocomplete(true)
-      )
-  )
-  .addSubcommand((sc) => sc.setName("list").setDescription("Предстоящие собрания на этом сервере"))
-  .addSubcommand((sc) => sc.setName("panel").setDescription("Открыть панель собраний с кнопками"));
+  .setDescription("Собрания фракций: список, регистрация, изменение, отмена (панель с кнопками)")
+  .setDMPermission(false);
+
+export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+  await openPanel("mt", interaction);
+}
 
 function upcomingMeetings(guildId: string) {
   const now = Date.now();
@@ -49,55 +37,7 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
   await interaction.respond(choices);
 }
 
-export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
-  const guildId = interaction.guildId;
-  if (!guildId || !interaction.guild) {
-    await interaction.reply({ content: "Команда работает только на сервере.", ephemeral: true });
-    return;
-  }
-  const sub = interaction.options.getSubcommand();
-  const noPing = { parse: [] as never[] };
-
-  if (sub === "register") return registerMeeting(interaction);
-  if (sub === "panel") return openPanel("mt", interaction);
-
-  // Список собраний открыт всем; регистрировать и отменять — админы сервера, модераторы и создатель.
-  if (sub !== "list" && !(await canManageServer(interaction))) {
-    await interaction.reply({
-      content: "Собрания могут регистрировать только админы сервера, модераторы и создатель.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  if (sub === "list") {
-    const list = upcomingMeetings(guildId);
-    await interaction.reply({
-      content: list.length
-        ? "**Предстоящие собрания:**\n" +
-          list.map((o) => `• <@&${o.pingRoleId}> — ${formatDateTime(o.startAt)} (МСК)`).join("\n")
-        : "Предстоящих собраний нет.",
-      ephemeral: true,
-      allowedMentions: noPing,
-    });
-    return;
-  }
-
-  if (sub === "cancel") {
-    const occ = getOccurrence(interaction.options.getString("meeting", true));
-    if (!occ || occ.kind !== "meeting" || occ.guildId !== guildId || occ.canceled) {
-      await interaction.reply({ content: "Такого собрания нет. Выберите его из подсказок.", ephemeral: true });
-      return;
-    }
-    if (!(await confirmAction(interaction, `**Отменить собрание ${occ.title} (${formatDateTime(occ.startAt)} МСК)?**\nАнонс будет помечен как отменённый, кнопки пропадут. Отметки людей сохранятся только в этом анонсе.`))) return;
-    await cancelOccurrence(occ);
-    await respond(interaction, `Собрание ${occ.title} (${formatDateTime(occ.startAt)}) отменено, анонс помечен как отменённый.`);
-    return;
-  }
-
-}
-
-/** Регистрация собрания: общая для `/meeting register` и короткой `/snew`. */
+/** Регистрация собрания: общая для `/snew` и короткой `/snew`. */
 export async function registerMeeting(interaction: ChatInputCommandInteraction): Promise<void> {
   const guildId = interaction.guildId;
   if (!guildId || !interaction.guild) {
@@ -134,7 +74,7 @@ export async function registerMeeting(interaction: ChatInputCommandInteraction):
   const settings = getGuildSettings(guildId);
   if (!settings.announceChannelId) {
     await interaction.reply({
-      content: "Для этого сервера не задан канал «Активити МП» (N1). Его настраивают через /mp set-channel.",
+      content: "Для этого сервера не задан канал «Активити МП» (N1). Его настраивают через /mp → «Каналы и роли».",
       ephemeral: true,
     });
     return;

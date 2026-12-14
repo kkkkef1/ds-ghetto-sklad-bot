@@ -53,7 +53,7 @@ const SHORT: Record<string, string> = {
   "Мэрия ЛС": "GOV",
 };
 
-/** Фракции, добавленные владельцем через ответ в личке или /twink map. */
+/** Фракции, добавленные владельцем через ответ в личке или /twink → «Свои фракции». */
 export interface CustomFaction {
   category: Category;
   code: string;

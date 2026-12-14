@@ -13,10 +13,7 @@ import * as remind from "./commands/remind.js";
 import * as help from "./commands/help.js";
 import * as sklad from "./commands/sklad.js";
 import * as twink from "./commands/twink.js";
-import * as factions from "./commands/factions.js";
 import * as autosliv from "./commands/autosliv.js";
-import * as autoslivReset from "./commands/autoslivReset.js";
-import * as autoslivSwitch from "./commands/autoslivSwitch.js";
 import * as autoslivAdmin from "./commands/autoslivAdmin.js";
 
 const commands = [
@@ -33,10 +30,7 @@ const commands = [
   help.data.toJSON(),
   sklad.data.toJSON(),
   twink.data.toJSON(),
-  factions.data.toJSON(),
   autosliv.data.toJSON(),
-  autoslivReset.data.toJSON(),
-  autoslivSwitch.data.toJSON(),
   autoslivAdmin.data.toJSON(),
 ];
 

@@ -38,16 +38,16 @@ export function parseScheduleInput(input: string): number[] | null {
 export function renderStatus(): string {
   const s = getSettings();
   const lines = [
-    `**Автопроверка:** ${s.enabled ? "включена" : "выключена (/sklad enable — включить)"}`,
-    `**Проверено до:** ${s.lastCheckedUntilMs ? `${formatDateTime(s.lastCheckedUntilMs)} МСК` : "нет данных (/sklad force проверит с начала последнего периода)"}`,
-    `**Канал отчётов:** ${s.channelId ? `<#${s.channelId}>` : "не задан (/sklad channel) — без него автопроверка не запускается"}`,
-    `**Фракции:** ${getFactions().map((f) => f.name).join(", ") || "нет"} (менять: /factions)`,
+    `**Автопроверка:** ${s.enabled ? "включена" : "выключена (включить: /sklad → «Включить»)"}`,
+    `**Проверено до:** ${s.lastCheckedUntilMs ? `${formatDateTime(s.lastCheckedUntilMs)} МСК` : "нет данных (/sklad → «Проверить сейчас» проверит с начала последнего периода)"}`,
+    `**Канал отчётов:** ${s.channelId ? `<#${s.channelId}>` : "не задан (/sklad → «Канал и расписание») — без него автопроверка не запускается"}`,
+    `**Фракции:** ${getFactions().map((f) => f.name).join(", ") || "нет"} (менять: /sklad → «Фракции»)`,
     `**Возвраты вычитаются:** ${s.netReturns ? "да" : "нет"}`,
-    `**Вид отчёта:** ${s.detailedReport ? "подробный" : "короткий (/sklad detail — переключить)"}`,
+    `**Вид отчёта:** ${s.detailedReport ? "подробный" : "короткий (/sklad → «Подсчёт и отчёт» — переключить)"}`,
     `**Перезарядка наборов:** ${s.kitCooldownCheck ? `проверка включена, порог ${s.kitCooldownViolations}` : "проверка выключена"}`,
     `**Исключений:** ${s.exclusions.length}`,
     `**Сборка:** ${BUILD_ID}`,
-    `**Расписание:** ${formatSchedule(s.scheduleMinutes)} МСК (запуск через ~2 минуты после конца периода; менять: /sklad schedule)`,
+    `**Расписание:** ${formatSchedule(s.scheduleMinutes)} МСК (запуск через ~2 минуты после конца периода; менять: /sklad → «Канал и расписание»)`,
     "",
     "**Пороги за период:**",
     ...getRules().map(describeRule),

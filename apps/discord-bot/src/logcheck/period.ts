@@ -1,4 +1,4 @@
-// ===================== АКТИВНОСТЬ ЗА ПЕРИОД (/lcheck period) =====================
+// ===================== АКТИВНОСТЬ ЗА ПЕРИОД (/lcheck → «Активность за период») =====================
 //
 // Собирается мгновенно из накопленных дневных итогов (только счётчики), сайт не читается.
 //
@@ -44,7 +44,7 @@ export function buildPeriod(from: string, to: string, history: Readonly<Record<s
   const done = (messages: string[]): PeriodResult => ({ messages, daysInRange: days.length, daysWithData: agg.daysWithData });
 
   if (agg.daysWithData === 0) {
-    return done([`${title}\n\nДанных за этот период нет: в эти дни бот не читал логи. Недостающие сутки можно дозаполнить командой /lcheck run date:ДД.ММ.ГГГГ (без post).`]);
+    return done([`${title}\n\nДанных за этот период нет: в эти дни бот не читал логи. Недостающие сутки можно дозаполнить кнопкой «Проверить сейчас» → «За дату…» в /lcheck (результат «только мне»).`]);
   }
 
   const kinds = KINDS.filter((k) => agg.events[k.kind] > 0);
@@ -77,7 +77,7 @@ export interface AnnouncementInput {
   /** С какого дня пишутся оборона поезда и поставки. */
   trainSince: string;
   startMinute: number;
-  /** Прошлое оповещение (ган-шоп, GW, ограбления, /lcheck period) ещё не уходило: оно входит в это же сообщение. */
+  /** Прошлое оповещение (ган-шоп, GW, ограбления, /lcheck → «Активность за период») ещё не уходило: оно входит в это же сообщение. */
   includeExt?: { extSince: string; firstDay: string | null };
 }
 
@@ -97,7 +97,7 @@ export function buildAnnouncement(input: AnnouncementInput): string {
   const time = hhmm(startMinute);
   const first = (since: string) => formatDateKey(addDaysToKey(since, 1));
   const periodText =
-    `Также появилась команда **/lcheck period** — активность фракций за любой период (до ${MAX_PERIOD_DAYS} суток), мгновенно, из накопленных данных, без чтения сайта.` +
+    `Также появилась команда **/lcheck → «Активность за период»** — активность фракций за любой период (до ${MAX_PERIOD_DAYS} суток), мгновенно, из накопленных данных, без чтения сайта.` +
     (includeExt ? (includeExt.firstDay ? ` Войны, ВЗХ и черный рынок доступны с ${formatDateKey(includeExt.firstDay)}.` : " Войны, ВЗХ и черный рынок накапливаются с первой проверки.") : "");
 
   if (!includeExt) {
@@ -108,7 +108,7 @@ export function buildAnnouncement(input: AnnouncementInput): string {
       "",
       "Не учитываются: покупка контракта «Ограбление поезда» и заказ поставок.",
       "",
-      `Данные записываются **с ${formatDateKey(trainSince)}** (с этих суток включительно). Первая дневная сводка с ними придёт ${first(trainSince)} в ${time} МСК, в недельной они появятся в ближайший понедельник, в **/lcheck period** — сразу за все записанные сутки. За более ранние даты данных по ним нет.`,
+      `Данные записываются **с ${formatDateKey(trainSince)}** (с этих суток включительно). Первая дневная сводка с ними придёт ${first(trainSince)} в ${time} МСК, в недельной они появятся в ближайший понедельник, в **/lcheck → «Активность за период»** — сразу за все записанные сутки. За более ранние даты данных по ним нет.`,
     ].join("\n");
   }
 

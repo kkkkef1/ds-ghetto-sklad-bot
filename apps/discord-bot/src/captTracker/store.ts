@@ -61,9 +61,9 @@ interface StoreData {
   days: Record<string, Record<string, FactionDayCounts>>; // dayKey -> faction -> counts
   records: Record<string, CaptRecord>; // recordId -> record
   helpers: string[]; // user ids allowed to use admin/status commands
-  /** guildId -> куда слать сообщения о каптах на этом сервере (меняется через /capt set-channel, set-role). */
+  /** guildId -> куда слать сообщения о каптах на этом сервере (меняется через /capt → «Серверы-получатели», set-role). */
   destinations: Record<string, DestinationSettings>;
-  /** Канал, из которого читаем забивы (меняется через /capt set-source). */
+  /** Канал, из которого читаем забивы (меняется через /capt → «Источник забивов»). */
   sourceChannelId: string;
 }
 
@@ -212,7 +212,7 @@ export function recordCapt(
 
 /**
  * Manually overwrites one faction's attack/defense counters for a day —
- * for manual corrections via `/capt edit-count`. A value left `undefined`
+ * for manual corrections via `/capt → «Счётчик»`. A value left `undefined`
  * is untouched (only the value that was actually passed gets set).
  */
 export function setFactionCounts(
@@ -254,7 +254,7 @@ export function cancelCapt(id: string): CaptRecord | null {
   return record;
 }
 
-/** Wipes one day's counters and every capt record for that day — used by /capt reset-day. */
+/** Wipes one day's counters and every capt record for that day — used by /capt → «Счётчик». */
 export function resetDay(dayKey: string) {
   delete data.days[dayKey];
   for (const [id, rec] of Object.entries(data.records)) {

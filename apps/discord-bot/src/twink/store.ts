@@ -1,7 +1,7 @@
 // ===================== НАСТРОЙКИ И СОСТОЯНИЕ ПРОВЕРКИ ТВИНКОВ =====================
 //
 // Один JSON-файл (TWINK_STORE_FILE, по умолчанию ./data/twink-store.json), как у склада.
-// Список проверяемых фракций общий со складом (/factions), здесь он не хранится.
+// Список проверяемых фракций общий со складом (/sklad → «Фракции»), здесь он не хранится.
 // Состояние идущей проверки (что уже проверено, что найдено) тоже лежит здесь, поэтому
 // после перезапуска бота проверка продолжается с того места, где остановилась.
 
@@ -14,7 +14,7 @@ import { hasStoreFile, readStoreFile, registerStoreFile, writeStoreFile } from "
 export const MIN_DELAY_MS = 4000;
 export const DEFAULT_DELAY_MS = 5000;
 
-/** Ссылки на списки участников по умолчанию; меняются командой /twink link. */
+/** Ссылки на списки участников по умолчанию; меняются командой /twink → «Ссылки на списки». */
 export const DEFAULT_LINKS: Record<string, string> = {
   F_GANG_BLOODS: "https://gta5rp.com/mi?act=faction_members&sid=17&faction=F_GANG_BLOODS",
   F_GANG_BALLAS: "https://gta5rp.com/mi?act=faction_members&faction=F_GANG_BALLAS&sid=17",
@@ -26,7 +26,7 @@ export const DEFAULT_LINKS: Record<string, string> = {
 export interface TwinkSettings {
   guildId: string | null;
   channelId: string | null;
-  /** Автозапуск по расписанию. Ручные /twink force работают всегда. */
+  /** Автозапуск по расписанию. Ручные /twink → «Запуск и ход» работают всегда. */
   enabled: boolean;
   /** Дни недели публикации (0 = воскресенье … 6 = суббота, МСК). По умолчанию среда и воскресенье. */
   days: number[];

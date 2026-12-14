@@ -3,7 +3,7 @@
 // Если у твинка встретилась фракция, которой нет в списках (новая или переименованная),
 // группа не проверяется, а владельцу в личку уходит вопрос — по одному сообщению на фракцию.
 // Ответить нужно именно на него (Ответить / Reply): «crime КОД», «state КОД» или «special КОД»
-// (например, `crime TRD`). Код — короткое имя в выводе. Меняется потом командой /twink map.
+// (например, `crime TRD`). Код — короткое имя в выводе. Меняется потом командой /twink → «Свои фракции».
 
 import { Events, type Client, type Message } from "discord.js";
 import type { OperatorIO } from "../warehouse/io.js";
@@ -61,7 +61,7 @@ export async function handleFactionReply(message: Message, ownerId: string): Pro
   const code = m[2].toUpperCase();
   addCustomFaction(name, category, code);
   removePendingFaction(refId);
-  await message.reply(`Принято: «${name}» — ${CATEGORY_LABEL[category]}, код ${code}. Со следующей проверки учитывается. Изменить: /twink map.`).catch(() => {});
+  await message.reply(`Принято: «${name}» — ${CATEGORY_LABEL[category]}, код ${code}. Со следующей проверки учитывается. Изменить: /twink → «Свои фракции».`).catch(() => {});
   return true;
 }
 

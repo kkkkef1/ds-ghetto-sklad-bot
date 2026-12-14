@@ -43,7 +43,7 @@ export interface RunResult {
   notices: string[];
 }
 
-/** Номер сборки: показывается в сводке и в /sklad status, чтобы видеть, какой код реально запущен на сервере. */
+/** Номер сборки: показывается в сводке и в /sklad → «Подробный статус», чтобы видеть, какой код реально запущен на сервере. */
 export const BUILD_ID = "2026-11-17.r11";
 
 let running = false;
@@ -74,12 +74,12 @@ async function runCheckLocked(period: Period, io: OperatorIO, opts: { onlyFactio
   const unknownItems = new Map<string, UnknownItem>();
 
   try {
-    if (!settings.factions.length) throw new Error("Не выбрано ни одной фракции (/factions).");
+    if (!settings.factions.length) throw new Error("Не выбрано ни одной фракции (/sklad → «Фракции»).");
     const cfg = loadSiteConfig();
     session = await SiteSession.open(cfg, io);
 
     const factions = opts.onlyFactions?.length ? settings.factions.filter((f) => opts.onlyFactions!.includes(f.code)) : settings.factions;
-    if (!factions.length) throw new Error("Выбранная фракция не входит в список проверяемых (/factions).");
+    if (!factions.length) throw new Error("Выбранная фракция не входит в список проверяемых (/sklad → «Фракции»).");
     for (const faction of factions) {
       const outcome: FactionOutcome = { factionName: faction.name, suspects: [], rowsRead: 0, actions: 0, unparsed: 0, unparsedSamples: [], pages: 0, incomplete: false };
       outcomes.push(outcome);
@@ -122,7 +122,7 @@ async function runCheckLocked(period: Period, io: OperatorIO, opts: { onlyFactio
             item.places.forEach((p) => known.places.add(p));
           } else unknownItems.set(key, item);
         }
-        // Пороги заданы на 6 часов, поэтому длинное окно (ручная проверка, /sklad force)
+        // Пороги заданы на 6 часов, поэтому длинное окно (ручная проверка, /sklad → «Проверить сейчас»)
         // анализируется по частям, по границам периодов. Для обычного периода часть одна.
         const chunks = splitIntoPeriods(period.startMs, period.endMs);
         chunks.forEach((chunk, i) => {
@@ -173,7 +173,7 @@ function describeError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Короткая сводка для личного сообщения владельцу и для /sklad status. */
+/** Короткая сводка для личного сообщения владельцу и для /sklad → «Подробный статус». */
 export function summarize(result: RunResult): string {
   const lines = [`Период ${describePeriod(result.period)} (сборка ${BUILD_ID}):`];
   for (const o of result.outcomes) {

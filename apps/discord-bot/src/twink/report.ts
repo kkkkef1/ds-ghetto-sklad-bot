@@ -50,7 +50,7 @@ export function renderProgress(run: RunState, now: number): string {
   else if (run.status === "stopping") lines.push("⏹ **Останавливаю проверку твинков…**");
   else lines.push("🔎 **Идёт проверка твинков**");
 
-  if (run.status === "paused" && run.pauseReason) lines.push(`Причина: ${run.pauseReason}. Продолжить: \`/twink resume\`.`);
+  if (run.status === "paused" && run.pauseReason) lines.push(`Причина: ${run.pauseReason}. Продолжить: \`/twink → «Запуск и ход»\`.`);
   if (current >= 0) lines.push(`Фракция: **${run.factions[current].name}** (${current + 1} из ${run.factions.length})`);
   lines.push(countingLeft ? "Считаю участников…" : `Прогресс: **${p.percent}%** (${p.done} из ${p.total})`);
   lines.push(`Найдено групп с нарушением: **${run.findings.length}**`);

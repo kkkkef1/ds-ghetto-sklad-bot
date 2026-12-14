@@ -1,4 +1,4 @@
-// ===================== ПАНЕЛЬ «ТВИНКИ» (/twink panel) =====================
+// ===================== ПАНЕЛЬ «ТВИНКИ» (/twink) =====================
 //
 // Настройки автопроверки твинков на кнопках: канал и расписание, запуск/остановка, паузы и переключатели,
 // ссылки на списки участников, свои фракции. Доступ: создатель и модераторы, любой сервер.
@@ -40,7 +40,7 @@ function homeScreen(): Screen {
     content: lines.join("\n"),
     components: [
       row(btn(`${P}chan`, "Канал и расписание", ButtonStyle.Primary), btn(`${P}run`, "Запуск и ход", ButtonStyle.Success), btn(`${P}opts`, "Паузы и переключатели"), btn(`${P}links`, "Ссылки на списки")),
-      row(btn(`${P}map`, "Свои фракции"), btn(`${P}full`, "Подробный статус"), btn(`${P}toggle`, s.enabled ? "⏸ Выключить" : "▶ Включить", s.enabled ? ButtonStyle.Danger : ButtonStyle.Success)),
+      row(btn(`${P}map`, "Свои фракции"), btn("pn:sk:fact", "Фракции (общие)"), btn(`${P}full`, "Подробный статус"), btn(`${P}toggle`, s.enabled ? "⏸ Выключить" : "▶ Включить", s.enabled ? ButtonStyle.Danger : ButtonStyle.Success)),
     ],
   };
 }
@@ -80,14 +80,14 @@ function runScreen(): Screen {
   };
 }
 
-/** Проверки перед ручным запуском — те же, что у /twink force. null — всё в порядке. */
+/** Проверки перед ручным запуском — те же, что у /twink → «Запуск и ход». null — всё в порядке. */
 function forceProblem(only: string | null): string | null {
   const s = getSettings();
   if (getRun()) return "Проверка твинков уже идёт или стоит на паузе. Продолжите или остановите её.";
   if (!ownerId()) return "Не задан WH_OWNER_ID в .env — боту некуда присылать запрос кода входа.";
   if (!s.channelId) return "Не задан канал для результатов.";
   const factions = only ? KNOWN_FACTIONS.filter((f) => f.code === only) : getFactions();
-  if (!factions.length) return "Не выбрано ни одной фракции (кнопка «Фракции» в панели склада).";
+  if (!factions.length) return "Не выбрано ни одной фракции (кнопка «Фракции» здесь или в `/sklad`).";
   const noLink = factions.filter((f) => !linkFor(f.code));
   if (noLink.length) return `Нет ссылки на список участников для: ${noLink.map((f) => f.name).join(", ")} (раздел «Ссылки на списки»).`;
   return null;

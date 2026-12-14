@@ -66,9 +66,9 @@ export interface Exclusion {
 interface StoreData {
   guildId: string | null;
   channelId: string | null;
-  /** false — автопроверка по расписанию выключена (ручные /sklad run и /sklad force работают). */
+  /** false — автопроверка по расписанию выключена (ручные /sklad → «Проверить сейчас» и /sklad → «Проверить сейчас» работают). */
   enabled: boolean;
-  /** До какого момента (UTC ms) логи уже проверены и отчёт ушёл в канал; от него считает /sklad force. */
+  /** До какого момента (UTC ms) логи уже проверены и отчёт ушёл в канал; от него считает /sklad → «Проверить сейчас». */
   lastCheckedUntilMs: number | null;
   /** Сервер на сайте (Redwood = 17). */
   siteServerId: string;
@@ -91,7 +91,7 @@ interface StoreData {
   pendingItems: Record<string, PendingItem>;
   /** Ключ периода («2026-11-12-12» = период, закончившийся 12.11 в 12:00 МСК) → когда обработан. */
   lastRuns: Record<string, number>;
-  /** Когда бот последний раз успешно закончил проверку (для /sklad status). */
+  /** Когда бот последний раз успешно закончил проверку (для /sklad → «Подробный статус»). */
   lastRunSummary: { at: number; period: string; ok: boolean; text: string } | null;
 }
 

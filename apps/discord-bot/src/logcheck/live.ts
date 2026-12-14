@@ -34,7 +34,7 @@ const DISCORD_UNKNOWN_MESSAGE = 10008;
 
 async function publish(client: Client, dateKey: string, messages: string[]): Promise<void> {
   const { channelId } = getSettings();
-  if (!channelId) throw new Error("канал сводок не задан (/lcheck channel)");
+  if (!channelId) throw new Error("канал сводок не задан (/lcheck → «Канал и время»)");
   const channel = (await client.channels.fetch(channelId).catch(() => null)) as TextBasedChannel | null;
   if (!channel || !("send" in channel)) throw new Error("канал сводок недоступен");
 

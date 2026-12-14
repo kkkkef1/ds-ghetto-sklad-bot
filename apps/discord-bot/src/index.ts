@@ -20,10 +20,7 @@ import * as remind from "./commands/remind.js";
 import * as help from "./commands/help.js";
 import * as sklad from "./commands/sklad.js";
 import * as twink from "./commands/twink.js";
-import * as factions from "./commands/factions.js";
 import * as autosliv from "./commands/autosliv.js";
-import * as autoslivReset from "./commands/autoslivReset.js";
-import * as autoslivSwitch from "./commands/autoslivSwitch.js";
 import * as autoslivAdmin from "./commands/autoslivAdmin.js";
 import { initChannelArchive } from "./archive/sessionChannels.js";
 import { handlePanelInteraction, isPanelInteraction, type PanelInteraction } from "./panel/core.js";
@@ -34,6 +31,7 @@ import "./panel/capt.js";
 import "./panel/autosliv.js";
 import "./panel/mp.js";
 import "./panel/meeting.js";
+import "./panel/remind.js";
 import { initTwink } from "./twink/scheduler.js";
 import { initWarehouse } from "./warehouse/scheduler.js";
 import { initLogCheck } from "./logcheck/scheduler.js";
@@ -61,10 +59,7 @@ const commands = new Map<string, Command>([
   [help.data.name, help],
   [sklad.data.name, sklad],
   [twink.data.name, twink],
-  [factions.data.name, factions],
   [autosliv.data.name, autosliv],
-  [autoslivReset.data.name, autoslivReset],
-  [autoslivSwitch.data.name, autoslivSwitch],
   [autoslivAdmin.data.name, autoslivAdmin],
 ]);
 
@@ -99,12 +94,7 @@ client.once(Events.ClientReady, (c) => {
 client.on(Events.InteractionCreate, async (interaction) => {
   if (interaction.isAutocomplete()) {
     const autocompleters: Record<string, (i: AutocompleteInteraction) => Promise<void>> = {
-      [captAdmin.data.name]: captAdmin.autocomplete,
-      [mp.data.name]: mp.autocomplete,
-      [meeting.data.name]: meeting.autocomplete,
       [sedit.data.name]: sedit.autocomplete,
-      [lcheck.data.name]: lcheck.autocomplete,
-      [sklad.data.name]: sklad.autocomplete,
     };
     const handler = autocompleters[interaction.commandName];
     if (handler) {
@@ -146,7 +136,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       await remind.handleRemindButton(interaction);
     } catch (err) {
       console.error("[discord-bot] Не удалось отключить напоминания по кнопке:", err);
-      await interaction.reply({ content: "Не получилось отключить. Попробуйте командой `/remind off`.", ephemeral: true }).catch(() => {});
+      await interaction.reply({ content: "Не получилось отключить. Попробуйте командой `/remind`.", ephemeral: true }).catch(() => {});
     }
     return;
   }

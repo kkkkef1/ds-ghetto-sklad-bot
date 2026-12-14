@@ -47,7 +47,7 @@ export function formatCategory(line: CategoryLine, direction: "take" | "put" = "
  * Блок одного игрока.
  * Коротко (по умолчанию): только превышенное, возвраты уже вычтены, лимиты не пишем.
  *   Оружие — 14 (AK-47 ×9 со склада, Carbine Rifle ×5 из машины BLOODS05)
- * Подробно (/sklad detail): полная картина — взял, вернул, наборы, пороги.
+ * Подробно (/sklad → «Подсчёт и отчёт»): полная картина — взял, вернул, наборы, пороги.
  */
 export function formatSuspect(s: Suspect, detailed = false): string {
   const lines: string[] = [`**${s.characterName}** [${s.characterId}]`];

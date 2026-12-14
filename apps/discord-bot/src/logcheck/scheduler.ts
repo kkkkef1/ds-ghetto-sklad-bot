@@ -54,7 +54,7 @@ export interface DayRunOutcome {
 
 /**
  * Проверка суток целиком: чтение, при post — отправка сводки и отметка «сутки обработаны».
- * Вызывается и расписанием, и командой /lcheck run.
+ * Вызывается и расписанием, и командой /lcheck → «Проверить сейчас».
  */
 export async function runDay(client: Client, dateKey: string, io: ClientIO, opts: { post: boolean; onlyFactions?: string[] }): Promise<DayRunOutcome> {
   console.log(`[logcheck] Запускаю проверку суток ${dateKey}.`);
@@ -72,11 +72,11 @@ export async function runDay(client: Client, dateKey: string, io: ClientIO, opts
   if (opts.post) {
     delivered = await postSummary(client, dateKey, result.messages);
     if (!delivered) {
-      await io.notify("Сводка готова, но канал для неё не настроен или недоступен (/lcheck channel). Повторю позже.");
+      await io.notify("Сводка готова, но канал для неё не настроен или недоступен (/lcheck → «Канал и время»). Повторю позже.");
       throw new Error("канал сводки недоступен");
     }
     // Сутки считаются обработанными, даже если часть фракций не прочиталась: повтор целиком продублировал бы
-    // сводку. Недостающее владелец добирает вручную (/lcheck run).
+    // сводку. Недостающее владелец добирает вручную (/lcheck → «Проверить сейчас»).
     if (!opts.onlyFactions?.length) markDayDone(dateKey);
     setLastRunSummary({ at: Date.now(), day: dateKey, ok: result.ok, text: summarize(result) });
     if (!result.ok) await io.notify(`Проверка логов прошла с ошибками, в сводке эти фракции помечены ⚠️.\n${summarize(result)}`);
@@ -111,7 +111,7 @@ async function tick(client: Client): Promise<void> {
     console.error(`[logcheck] Проверка суток ${dateKey} не удалась (попытка ${state.count}/${MAX_ATTEMPTS}):`, err);
     const message = err instanceof Error ? err.message : String(err);
     setLastRunSummary({ at: Date.now(), day: dateKey, ok: false, text: `Ошибка: ${message}` });
-    if (state.count >= MAX_ATTEMPTS) await io.notify(`Проверка логов за ${dateKey} не удалась ${MAX_ATTEMPTS} раза подряд, больше пробовать не буду. Ручной запуск: /lcheck run.`);
+    if (state.count >= MAX_ATTEMPTS) await io.notify(`Проверка логов за ${dateKey} не удалась ${MAX_ATTEMPTS} раза подряд, больше пробовать не буду. Ручной запуск: /lcheck → «Проверить сейчас».`);
   }
   // Старые записи о попытках не копим.
   for (const key of attempts.keys()) if (key < addDaysToKey(dateKey, -3)) attempts.delete(key);
@@ -131,12 +131,12 @@ export function buildWeeklyFor(weekStart: string): WeeklyResult | null {
   return buildWeekly(weekStart, getHistory(), factions);
 }
 
-/** Отправляет недельную сводку в канал и засчитывает неделю. Вызывается расписанием и /lcheck week post:true. */
+/** Отправляет недельную сводку в канал и засчитывает неделю. Вызывается расписанием и /lcheck → «Недельная сводка» с результатом «в канал». */
 export async function runWeek(client: Client, weekStart: string): Promise<WeeklyResult> {
   const weekly = buildWeeklyFor(weekStart);
-  if (!weekly) throw new Error("не выбрано ни одной фракции (/factions)");
+  if (!weekly) throw new Error("не выбрано ни одной фракции (/sklad → «Фракции»)");
   const delivered = await postSummary(client, `week:${weekStart}`, weekly.messages);
-  if (!delivered) throw new Error("канал сводки недоступен (/lcheck channel)");
+  if (!delivered) throw new Error("канал сводки недоступен (/lcheck → «Канал и время»)");
   markWeekDone(weekStart);
   return weekly;
 }
@@ -164,7 +164,7 @@ async function weeklyTick(client: Client): Promise<void> {
     console.error(`[logcheck] Недельная сводка за ${weekStart} не отправлена (попытка ${state.count}/${MAX_ATTEMPTS}):`, err);
     if (state.count >= MAX_ATTEMPTS) {
       const owner = ownerId();
-      if (owner) await new ClientIO(client, owner).notify(`Недельная сводка по ПВП за неделю с ${weekStart} не отправилась ${MAX_ATTEMPTS} раза подряд. Отправить вручную: /lcheck week post:true.`);
+      if (owner) await new ClientIO(client, owner).notify(`Недельная сводка по ПВП за неделю с ${weekStart} не отправилась ${MAX_ATTEMPTS} раза подряд. Отправить вручную: /lcheck → «Недельная сводка» с результатом «в канал».`);
     }
   }
 }

@@ -1,7 +1,7 @@
-// ===================== ПАНЕЛЬ «КАПТЫ» (/capt panel) =====================
+// ===================== ПАНЕЛЬ «КАПТЫ» (/capt) =====================
 //
-// Учёт каптов: сводка, источник забивов, серверы-получатели (канал и роль для пинга), поправки счётчика,
-// модераторы. Доступ: создатель и модераторы, любой сервер; список модераторов меняет только создатель.
+// Учёт каптов: сводка (доступна всем), источник забивов, серверы-получатели (канал и роль для пинга), поправки счётчика,
+// модераторы. Настройки: создатель и модераторы, любой сервер; список модераторов меняет только создатель.
 // Канал-источник забивов по-прежнему должен быть на главном сервере. Старые подкоманды /capt работают как раньше.
 
 import { ActionRowBuilder, ButtonStyle, StringSelectMenuBuilder, type ButtonInteraction, type ChatInputCommandInteraction, type Client, type ModalSubmitInteraction } from "discord.js";
@@ -32,12 +32,17 @@ const ID = "cp";
 const P = `pn:${ID}:`;
 const ID_RE = /^\d{17,20}$/;
 const back = () => btn(`${P}home`, "◀ Назад");
+const NOT_ALLOWED = "Настройки каптов доступны только создателю и модераторам.";
 
 const guildName = (client: Client, id: string): string => client.guilds.cache.get(id)?.name ?? `сервер ${id} (бота там нет?)`;
 
 // ===================== ЭКРАНЫ =====================
 
-function homeScreen(client: Client): Screen {
+function homeScreen(client: Client, userId: string): Screen {
+  const summaryRow = [btn(`${P}sum`, "Сводка за сегодня"), btn(`${P}sumpub`, "Показать в канале")];
+  if (!isCreatorOrModerator(userId)) {
+    return { content: "📊 **Капты**\nСводка каптов за сегодня: атаки и защиты по фракциям.", components: [row(...summaryRow)] };
+  }
   const dest = getDestinations();
   return {
     content: [
@@ -46,7 +51,7 @@ function homeScreen(client: Client): Screen {
       `Серверов-получателей: ${dest.length}${dest.length ? ` (${dest.map((d) => guildName(client, d.guildId)).join(", ")})` : " — пока никуда не шлём"}`,
       `Модераторов: ${getModerators().length}`,
     ].join("\n"),
-    components: [row(btn(`${P}sum`, "Сводка за сегодня"), btn(`${P}src`, "Источник забивов", ButtonStyle.Primary), btn(`${P}srv`, "Серверы-получатели", ButtonStyle.Primary), btn(`${P}cnt`, "Счётчик")), row(btn(`${P}mods`, "Модераторы"))],
+    components: [row(...summaryRow, btn(`${P}src`, "Источник забивов", ButtonStyle.Primary), btn(`${P}srv`, "Серверы-получатели", ButtonStyle.Primary), btn(`${P}cnt`, "Счётчик")), row(btn(`${P}mods`, "Модераторы"))],
   };
 }
 
@@ -171,6 +176,8 @@ async function applySource(client: Client, channelId: string): Promise<{ ok: boo
 
 async function handle(interaction: PanelInteraction, args: string[]): Promise<void> {
   const [action, a1, a2] = args;
+  // Обычному пользователю доступна только сводка; всё остальное — создателю и модераторам (проверяется при каждом нажатии).
+  if (!["home", "sum", "sumpub"].includes(action) && !isCreatorOrModerator(interaction.user.id)) return void (await fail(interaction, NOT_ALLOWED));
   if (action === "m") return handleModal(interaction as ModalSubmitInteraction, a1, a2);
   if (action === "ask") return handleAsk(interaction as ButtonInteraction, a1, a2);
   const client = interaction.client;
@@ -183,10 +190,26 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
 
   switch (action) {
     case "home":
-      return show(interaction, homeScreen(client));
+      return show(interaction, homeScreen(client, interaction.user.id));
     case "sum": {
       const dayKey = dayKeyFromDate(new Date());
       return void (await (interaction as ButtonInteraction).reply({ content: clip(buildSummaryContent(dayKey, getDayCounts(dayKey))), ephemeral: true, allowedMentions: { parse: [] } }));
+    }
+    case "sumpub": {
+      // Сводку видят все в канале (как раньше у /capt); если писать в канал нельзя — покажем только нажавшему.
+      const i = interaction as ButtonInteraction;
+      const dayKey = dayKeyFromDate(new Date());
+      const content = clip(buildSummaryContent(dayKey, getDayCounts(dayKey)));
+      const channel = i.channel;
+      if (channel && "send" in channel) {
+        try {
+          await channel.send({ content, allowedMentions: { parse: [] } });
+          return void (await i.reply({ content: "Сводка отправлена в канал.", ephemeral: true }));
+        } catch {
+          /* нет прав писать в канал — ниже покажем скрыто */
+        }
+      }
+      return void (await i.reply({ content: `${content}\n\n(Не удалось написать в канал — показано только вам.)`.slice(0, 1990), ephemeral: true, allowedMentions: { parse: [] } }));
     }
     case "src":
       return show(interaction, srcScreen());
@@ -304,10 +327,10 @@ async function handleModal(i: ModalSubmitInteraction, kind: string, arg: string)
 
 const panel: Panel = {
   id: ID,
-  allowed: (userId) => isCreatorOrModerator(userId),
-  denyText: "Эта панель доступна только создателю и модераторам.",
+  allowed: () => true, // сводка открыта всем; настройки проверяются при каждом нажатии
+  denyText: "",
   async open(interaction: ChatInputCommandInteraction) {
-    const screen = homeScreen(interaction.client);
+    const screen = homeScreen(interaction.client, interaction.user.id);
     await interaction.reply({ ...screen, content: clip(screen.content), ephemeral: true, allowedMentions: { parse: [] } });
   },
   handle,

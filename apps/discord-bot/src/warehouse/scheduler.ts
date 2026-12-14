@@ -55,15 +55,15 @@ export async function runPeriod(client: Client, period: Period): Promise<void> {
     let delivered = true;
     if (result.messages.length) {
       delivered = await postToChannel(client, result.messages);
-      if (!delivered) await io.notify("Результаты есть, но канал для отчётов не настроен или недоступен (/sklad channel).");
+      if (!delivered) await io.notify("Результаты есть, но канал для отчётов не настроен или недоступен (/sklad → «Канал и расписание»).");
     }
-    // «Проверено до» двигаем, только если всё прочиталось и отчёт дошёл: иначе /sklad force доберёт это окно.
+    // «Проверено до» двигаем, только если всё прочиталось и отчёт дошёл: иначе /sklad → «Проверить сейчас» доберёт это окно.
     if (result.ok && delivered) markCheckedUntil(period.endMs);
     setLastRunSummary({ at: Date.now(), period: period.key, ok: result.ok, text: summarize(result) });
     // Период считается обработанным, даже если часть фракций не прочиталась: повтор целиком
-    // продублировал бы уже отправленные отчёты. Недостающее владелец добирает вручную (/sklad run).
+    // продублировал бы уже отправленные отчёты. Недостающее владелец добирает вручную (/sklad → «Проверить сейчас»).
     markPeriodDone(period.key);
-    if (!result.ok) await io.notify(`Проверка склада прошла с ошибками. Недостающее можно повторить командой /sklad run.\n${summarize(result)}`);
+    if (!result.ok) await io.notify(`Проверка склада прошла с ошибками. Недостающее можно повторить командой /sklad → «Проверить сейчас».\n${summarize(result)}`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     setLastRunSummary({ at: Date.now(), period: period.key, ok: false, text: `Ошибка: ${message}` });
@@ -72,7 +72,7 @@ export async function runPeriod(client: Client, period: Period): Promise<void> {
 }
 
 async function tick(client: Client): Promise<void> {
-  if (!getSettings().enabled) return; // автопроверка выключена командой /sklad disable
+  if (!getSettings().enabled) return; // автопроверка выключена командой /sklad → «Выключить»
   const now = Date.now();
   const period = lastCompletedPeriod(now);
   if (isPeriodDone(period.key) || isRunning()) return;

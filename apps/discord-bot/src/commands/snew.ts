@@ -1,4 +1,4 @@
-// /snew — короткая команда регистрации собрания (то же, что /meeting register).
+// /snew — короткая команда регистрации собрания (то же, что /snew).
 
 import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
 import { registerMeeting } from "./meeting.js";
