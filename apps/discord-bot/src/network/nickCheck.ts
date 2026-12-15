@@ -49,7 +49,7 @@ const SEND_DELAY_MS = 400;
 const running = new Set<string>();
 const lastRun = new Map<string, number>();
 
-export const SOFT_TEXT = "Ник по форме верен, но есть лишняя приписка (cpt и т. п.): её нужно убрать.";
+export const SOFT_TEXT = "лишняя приписка (cpt и т. п.), её нужно убрать";
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const discordErrorCode = (err: unknown): number | undefined => (typeof err === "object" && err !== null && "code" in err ? Number((err as { code: unknown }).code) : undefined);
 

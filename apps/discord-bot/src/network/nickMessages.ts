@@ -13,11 +13,14 @@ export const NICK_BUTTON_PREFIX = "pn:nw:nick:";
 const unix = (ms: number): number => Math.floor(ms / 1000);
 
 const ACTION_TEXT: Record<NickActionKind, string> = {
-  warn: "✅ Предупреждён",
-  role: "✅ Роль Capture снята",
-  kick: "✅ Кикнут с сервера",
-  skip: "⏭ Пропущено",
+  warn: "Предупреждён",
+  role: "Роль Capture снята",
+  kick: "Кикнут с сервера",
+  skip: "Пропущено",
 };
+
+/** Время суток вида 12:10 (Discord показывает его в часовом поясе того, кто смотрит). */
+const clock = (ms: number): string => `<t:${unix(ms)}:t>`;
 
 export const serverName = (client: Client, guildId: string): string => client.guilds.cache.get(guildId)?.name ?? guildId;
 
@@ -27,18 +30,15 @@ export interface RenderedCase {
 }
 
 export function renderNickCase(c: NickCase, msg: NickCaseMessage, guildName: string): RenderedCase {
+  const title = msg.soft ? "⚠️ **Приписка в нике**" : "❌ **Ник не по форме**";
+  const nick = msg.nickname ? `«${escapeMarkdown(msg.nickname)}»` : "не задан";
+  const recheck = msg.stage === 1 && c.recheckAt && !c.closed && !msg.superseded ? `, повторная проверка в ${clock(c.recheckAt)}` : "";
   const lines = [
-    `${msg.soft ? "⚠️ **Приписка в нике (некритично)**" : "❌ **Ник не по форме**"} · предупреждение №${msg.stage} из 2`,
-    `Игрок: <@${c.userId}> (${escapeMarkdown(c.username)}) · сервер: **${escapeMarkdown(guildName)}**`,
-    `Ник: ${msg.nickname ? `«${escapeMarkdown(msg.nickname)}»` : "не задан"}`,
-    msg.text,
+    `${title} — Игрок: <@${c.userId}> (${escapeMarkdown(c.username)}) · сервер: **${escapeMarkdown(guildName)}** — Ник: ${nick}`,
+    `${msg.text} (предупреждение ${msg.stage}/2${recheck})`,
   ];
-  if (msg.stage === 1 && c.recheckAt && !c.closed && !msg.superseded) {
-    lines.push(`🔁 Повторная проверка: <t:${unix(c.recheckAt)}:R> (через 12 часов после этого предупреждения)`);
-  }
-  if (msg.stage === 2 && !c.closed) lines.push("Это повторная проверка: дальше автоматических проверок по этому игроку нет.");
-  for (const a of msg.actions) lines.push(`${ACTION_TEXT[a.kind]}: <@${a.by}> · <t:${unix(a.at)}:R>`);
-  if (msg.superseded) lines.push("➡️ Повторная проверка выполнена: ник всё ещё не по форме, отправлено предупреждение №2.");
+  for (const a of msg.actions) lines.push(`${ACTION_TEXT[a.kind]}: <@${a.by}> · ${clock(a.at)}`);
+  if (msg.superseded) lines.push("➡️ Отправлено предупреждение 2/2.");
   if (c.closed) lines.push(`🔒 Закрыто: ${c.closed}.`);
 
   const locked = !!c.closed || !!msg.superseded;
