@@ -7,7 +7,7 @@
 // «Не был» бот сам никогда не ставит: отсутствие в канале ещё не значит, что человека не было на собрании.
 
 import type { Client } from "discord.js";
-import { featureOn, listServers } from "../network/store.js";
+import { factionRoleIds, featureOn, listServers } from "../network/store.js";
 import type { Occurrence } from "./store.js";
 import { MINUTE_MS } from "./time.js";
 
@@ -27,13 +27,13 @@ export interface VoiceTarget {
 
 /**
  * Голосовой канал этого собрания. Собрание регистрируется на управляющем сервере с ролью фракции;
- * фракционный сервер — тот, чьи «роли для пинга» (панель сети) содержат эту роль.
+ * фракционный сервер — тот, чья фракция (панель сети) имеет эту роль.
  * null — канал не определён или функция «присутствие» на том сервере выключена.
  */
 export function meetingVoiceTarget(occ: Occurrence): VoiceTarget | null {
   if (occ.kind !== "meeting" || !occ.pingRoleId) return null;
   const server = listServers(occ.guildId).find(
-    (s) => s.meetingVoiceChannelId && s.pingRoleIds.includes(occ.pingRoleId!) && featureOn("meetingPresence", s.guildId)
+    (s) => s.meetingVoiceChannelId && !!s.factionCode && factionRoleIds(s.hubGuildId, s.factionCode).includes(occ.pingRoleId!) && featureOn("meetingPresence", s.guildId)
   );
   return server ? { guildId: server.guildId, channelId: server.meetingVoiceChannelId! } : null;
 }

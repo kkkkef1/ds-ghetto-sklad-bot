@@ -12,7 +12,7 @@
 
 import { Events, type Client, type Guild } from "discord.js";
 import { checkNick } from "./nickRule.js";
-import { getServer, listServers, pingText, routeChannel, type FactionServer } from "./store.js";
+import { getServer, listServers, pingText, routeChannel, serverRoleIds, type FactionServer } from "./store.js";
 import { addCase, newCase, openCasesOf, listCases, persistCases, pruneCases, openCaseFor, type NickCase, type NickCaseMessage } from "./nickCases.js";
 import { closeCase, editCaseMessage, sendCaseMessage, serverName } from "./nickMessages.js";
 
@@ -118,7 +118,7 @@ async function sendHeader(channel: ReportChannel, server: FactionServer, lines: 
   const ping = withPing ? pingText(server) : "";
   await channel.send({
     content: [ping, ...lines].filter(Boolean).join("\n").slice(0, 1990),
-    allowedMentions: { parse: [], roles: ping ? server.pingRoleIds : [] },
+    allowedMentions: { parse: [], roles: ping ? serverRoleIds(server) : [] },
   });
 }
 

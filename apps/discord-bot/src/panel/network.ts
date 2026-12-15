@@ -15,6 +15,7 @@ import {
   addHub,
   addServer,
   featureOn,
+  factionPingEnabled,
   featureTitle,
   getHub,
   getServer,
@@ -27,6 +28,10 @@ import {
   removeServer,
   routeChannel,
   routeDef,
+  serverByFaction,
+  serverRoleIds,
+  setFactionPing,
+  setFactionRoles,
   setGlobalFeature,
   setRoute,
   setServerFeature,
@@ -35,7 +40,8 @@ import {
   type FeatureKey,
   type RouteKey,
 } from "../network/store.js";
-import { KNOWN_FACTIONS } from "../warehouse/store.js";
+import { KNOWN_FACTIONS, getFactions } from "../warehouse/store.js";
+import { factionRoleIds } from "../network/store.js";
 import { shortFactionName } from "../logcheck/report.js";
 import { registerPanel, type Panel, type PanelInteraction } from "./core.js";
 import { channelSelectRow } from "./shared.js";
@@ -119,8 +125,55 @@ function hubScreen(client: Client, gid: string): Screen {
     components.push(channelSelectRow(`${P}rpick:${gid}:${r.key}`, `${r.title}: выбрать канал`));
   }
   lines.push("", "Выпадающий список показывает каналы сервера, где открыта панель. Админские каналы бот проверяет: если канал виден всем (@everyone), он предупредит.");
-  components.push(row(btn(`${P}nickrunhub:${gid}`, "🔍 Проверить ники всех серверов", ButtonStyle.Primary), btn(`${P}cf:hrm:${gid}`, "Убрать из сети", ButtonStyle.Danger), btn(`${P}hubs`, "◀ К списку")));
+  components.push(row(btn(`${P}fcs:${gid}`, "Фракции и роли", ButtonStyle.Primary), btn(`${P}nickrunhub:${gid}`, "🔍 Проверить ники всех серверов", ButtonStyle.Primary), btn(`${P}cf:hrm:${gid}`, "Убрать из сети", ButtonStyle.Danger), btn(`${P}hubs`, "◀ К списку")));
   return { content: lines.join("\n"), components };
+}
+
+const rolesLabel = (client: Client, hub: string, ids: string[]): string => (ids.length ? ids.map((id) => roleLabel(client, hub, id)).join(", ") : "роль не задана");
+
+/** Одна строка о фракции: название — роль — сервер. */
+function factionLine(client: Client, hub: string, code: string): string {
+  const srv = serverByFaction(hub, code);
+  return `**${factionName(code)}** — ${rolesLabel(client, hub, factionRoleIds(hub, code))} — ${srv ? guildLabel(client, srv.guildId) : "сервер не привязан"}`;
+}
+
+function factionsScreen(client: Client, hub: string): Screen {
+  if (!getHub(hub)) return withNote(hubsScreen(client), "Такого управляющего сервера уже нет.");
+  const active = new Set(getFactions().map((f) => f.code));
+  const shown = KNOWN_FACTIONS.filter((f) => active.has(f.code) || factionRoleIds(hub, f.code).length || serverByFaction(hub, f.code));
+  return {
+    content: [
+      `🌐 **Сеть › «${guildLabel(client, hub)}» › Фракции** (название — роль — сервер)`,
+      ...(shown.length ? shown.map((f) => `• ${factionLine(client, hub, f.code)}${active.has(f.code) ? "" : " _(не в списке активных)_"}`) : ["Нет активных фракций. Их выбирают в /sklad → «Фракции»."]),
+      "",
+      "Роль можно задать заранее, сервер привяжется позже (в карточке фракционного сервера выбирается его фракция).",
+    ].join("\n"),
+    components: [
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder().setCustomId(`${P}fcsel:${hub}`).setPlaceholder("Открыть фракцию").addOptions(KNOWN_FACTIONS.slice(0, 25).map((f) => ({ label: `${f.name}${active.has(f.code) ? " ✅" : ""}`.slice(0, 100), value: f.code })))
+      ),
+      row(btn(`${P}hubsel_back:${hub}`, "◀ Назад")),
+    ],
+  };
+}
+
+function factionScreen(client: Client, hub: string, code: string): Screen {
+  const srv = serverByFaction(hub, code);
+  const roles = factionRoleIds(hub, code);
+  return {
+    content: [
+      `🌐 **Сеть › «${guildLabel(client, hub)}» › Фракция ${factionName(code)}**`,
+      `Роль на управляющем сервере: ${rolesLabel(client, hub, roles)} · Пинг: ${onOff(factionPingEnabled(hub, code))}`,
+      `Сервер фракции: ${srv ? `**${guildLabel(client, srv.guildId)}**` : "не привязан"}`,
+      "",
+      "Первая роль в списке считается ролью собрания. По ней бот назначает и пингует собрания этой фракции.",
+      ...(srv ? [] : ["Сервер привязывается в его карточке: Фракционные серверы → выбрать сервер → «Фракция этого сервера»."]),
+    ].join("\n"),
+    components: [
+      row(btn(`${P}ask:froles:${hub}:${code}`, "Роли", ButtonStyle.Primary), toggleBtn(`${P}fptoggle:${hub}:${code}`, "Пинг", factionPingEnabled(hub, code)), ...(srv ? [btn(`${P}srvsel_btn:${srv.guildId}`, "Открыть сервер")] : [])),
+      row(btn(`${P}fcs:${hub}`, "◀ К фракциям")),
+    ],
+  };
 }
 
 function serversScreen(client: Client): Screen {
@@ -154,7 +207,7 @@ function problems(s: FactionServer): string[] {
   if (featureOn("meetingPresence", s.guildId)) {
     if (!s.meetingVoiceChannelId) out.push("присутствие: не задан голосовой канал собраний");
     if (!s.factionCode) out.push("присутствие: не выбрана фракция");
-    if (!s.pingRoleIds.length) out.push("присутствие: не заданы роли для пинга (по ним бот понимает, какое собрание проходит в этом канале)");
+    if (s.factionCode && !serverRoleIds(s).length) out.push("присутствие: у фракции не задана роль (Сеть › управляющий › Фракции и роли): по ней бот понимает, какое собрание проходит в этом канале");
   }
   return out;
 }
@@ -166,7 +219,7 @@ function serverScreen(client: Client, gid: string): Screen {
   const lines = [
     `🌐 **Сеть › Фракционный сервер «${guildLabel(client, gid)}»**`,
     `Фракция: ${factionName(s.factionCode)} · Управляющий: **${guildLabel(client, s.hubGuildId)}**`,
-    `Роли для пинга (на управляющем): ${s.pingRoleIds.length ? s.pingRoleIds.map((id) => roleLabel(client, s.hubGuildId, id)).join(", ") : "не заданы"} · Пинг: ${onOff(s.pingEnabled)}`,
+    `Роль фракции (на управляющем): ${s.factionCode ? rolesLabel(client, s.hubGuildId, serverRoleIds(s)) : "сначала выберите фракцию"} · Пинг: ${onOff(s.factionCode ? factionPingEnabled(s.hubGuildId, s.factionCode) : true)}`,
     `Канал предупреждений игрокам: ${channelLabel(client, s.warnChannelId)}`,
     `Роль Capture: ${roleLabel(client, gid, s.captureRoleId)}`,
     `Голосовой канал собраний: ${channelLabel(client, s.meetingVoiceChannelId)}`,
@@ -186,8 +239,8 @@ function serverScreen(client: Client, gid: string): Screen {
     components: [
       factionSelect,
       row(
-        btn(`${P}ask:roles:${gid}`, "Роли для пинга", ButtonStyle.Primary),
-        toggleBtn(`${P}ptoggle:${gid}`, "Пинг", s.pingEnabled),
+        btn(`${P}ask:roles:${gid}`, "Роль фракции", ButtonStyle.Primary),
+        toggleBtn(`${P}ptoggle:${gid}`, "Пинг", s.factionCode ? factionPingEnabled(s.hubGuildId, s.factionCode) : true),
         btn(`${P}ask:warn:${gid}`, "Канал предупреждений"),
         btn(`${P}ask:cap:${gid}`, "Роль Capture"),
         btn(`${P}ask:voice:${gid}`, "Голосовой канал")
@@ -208,12 +261,17 @@ function confirmScreen(text: string, yesId: string, noId: string): Screen {
 
 // ===================== ДЕЙСТВИЯ =====================
 
-async function handleAsk(i: ButtonInteraction, kind: string, gid: string): Promise<void> {
+async function handleAsk(i: ButtonInteraction, kind: string, gid: string, code?: string): Promise<void> {
+  if (kind === "froles") {
+    if (!getHub(gid) || !code) return void (await fail(i, "Управляющий сервер не найден."));
+    return void (await i.showModal(buildModal(`${P}m:froles:${gid}:${code}`, `Роль: ${factionName(code).replace(/\*/g, "")}`.slice(0, 45), [{ id: "roles", label: "ID или @роли управляющего сервера; none — очистить", value: factionRoleIds(gid, code).join(" "), required: true, long: true }])));
+  }
   const s = getServer(gid);
   if (!s) return void (await fail(i, "Такого фракционного сервера уже нет."));
   switch (kind) {
     case "roles":
-      return void (await i.showModal(buildModal(`${P}m:roles:${gid}`, "Роли для пинга", [{ id: "roles", label: "ID или @роли управляющего сервера; none — очистить", value: s.pingRoleIds.join(" "), required: true, long: true }])));
+      if (!s.factionCode) return void (await fail(i, "Сначала выберите фракцию этого сервера."));
+      return void (await i.showModal(buildModal(`${P}m:roles:${gid}`, "Роль фракции", [{ id: "roles", label: "ID или @роли управляющего сервера; none — очистить", value: serverRoleIds(s).join(" "), required: true, long: true }])));
     case "warn":
       return void (await i.showModal(buildModal(`${P}m:warn:${gid}`, "Канал предупреждений", [{ id: "ch", label: "ID канала ЭТОГО фракционного сервера; none — убрать", value: s.warnChannelId ?? "", required: true }])));
     case "cap":
@@ -221,6 +279,31 @@ async function handleAsk(i: ButtonInteraction, kind: string, gid: string): Promi
     case "voice":
       return void (await i.showModal(buildModal(`${P}m:voice:${gid}`, "Голосовой канал собраний", [{ id: "ch", label: "ID голосового канала этого сервера; none — убрать", value: s.meetingVoiceChannelId ?? "", required: true }])));
   }
+}
+
+type SaveRes = { ok: true; note: string } | { ok: false; text: string };
+
+/** Проверяет роли на управляющем сервере и записывает их фракции. */
+async function saveFactionRoles(client: Client, hub: string, code: string, raw: string): Promise<SaveRes> {
+  if (NONE_RE.test(raw)) {
+    setFactionRoles(hub, code, []);
+    return { ok: true, note: "✅ Роль фракции очищена." };
+  }
+  const ids = parseIds(raw);
+  if (!ids.length) return { ok: false, text: "Не нашёл ни одного ID. Укажите ID или @упоминания через пробел." };
+  for (const id of ids) {
+    const res = await checkRoleIn(client, hub, id);
+    if (!res.ok) return { ok: false, text: `${res.text} Роли берутся с управляющего сервера. Ничего не изменено.` };
+  }
+  const res = setFactionRoles(hub, code, ids);
+  if (!res.ok) return { ok: false, text: res.text };
+  return { ok: true, note: `✅ Роль фракции: ${ids.map((id) => roleLabel(client, hub, id)).join(", ")}.` };
+}
+
+async function handleFactionRolesModal(i: ModalSubmitInteraction, hub: string, code: string): Promise<void> {
+  if (!getHub(hub)) return void (await fail(i, "Управляющий сервер не найден."));
+  const res = await saveFactionRoles(i.client, hub, code, i.fields.getTextInputValue("roles").trim());
+  return res.ok ? show(i, withNote(factionScreen(i.client, hub, code), res.note)) : void (await fail(i, res.text));
 }
 
 async function handleModal(i: ModalSubmitInteraction, kind: string, gid: string): Promise<void> {
@@ -231,19 +314,9 @@ async function handleModal(i: ModalSubmitInteraction, kind: string, gid: string)
   const done = (note: string) => show(i, withNote(serverScreen(client, gid), note));
 
   if (kind === "roles") {
-    const raw = get("roles");
-    if (NONE_RE.test(raw)) {
-      updateServer(gid, { pingRoleIds: [] });
-      return done("✅ Роли для пинга очищены.");
-    }
-    const ids = parseIds(raw);
-    if (!ids.length) return void (await fail(i, "Не нашёл ни одного ID. Укажите ID или @упоминания через пробел."));
-    for (const id of ids) {
-      const res = await checkRoleIn(client, s.hubGuildId, id);
-      if (!res.ok) return void (await fail(i, `${res.text} Роли для пинга берутся с управляющего сервера. Ничего не изменено.`));
-    }
-    updateServer(gid, { pingRoleIds: ids });
-    return done(`✅ Роли для пинга: ${ids.map((id) => roleLabel(client, s.hubGuildId, id)).join(", ")}.`);
+    if (!s.factionCode) return void (await fail(i, "Сначала выберите фракцию этого сервера."));
+    const res = await saveFactionRoles(client, s.hubGuildId, s.factionCode, get("roles"));
+    return res.ok ? done(res.note) : void (await fail(i, res.text));
   }
   if (kind === "warn" || kind === "voice") {
     const raw = get("ch");
@@ -293,8 +366,9 @@ async function attach(client: Client, i: PanelInteraction, guildId: string, hubI
 async function handle(interaction: PanelInteraction, args: string[]): Promise<void> {
   const [action, a1, a2] = args;
   const client = interaction.client;
+  if (action === "m" && a1 === "froles") return handleFactionRolesModal(interaction as ModalSubmitInteraction, a2, args[3]);
   if (action === "m") return handleModal(interaction as ModalSubmitInteraction, a1, a2);
-  if (action === "ask") return handleAsk(interaction as ButtonInteraction, a1, a2);
+  if (action === "ask") return handleAsk(interaction as ButtonInteraction, a1, a2, args[3]);
   // Кнопки под сообщениями о никах (Предупредить / Снять роль / Кикнуть / Пропустить): a1 — id случая, a2 — этап, args[3] — действие.
   if (action === "nick") return handleNickButton(interaction as ButtonInteraction, a1, a2, args[3]);
 
@@ -323,6 +397,8 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
       }
       case "srvsel":
         return show(interaction, serverScreen(client, v));
+      case "fcsel":
+        return show(interaction, factionScreen(client, a1, v));
       case "srvadd": {
         const hubs = listHubs();
         if (!hubs.length) return void (await fail(interaction, "Сначала добавьте управляющий сервер (кнопка «Управляющие серверы»)."));
@@ -379,9 +455,21 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
     case "ptoggle": {
       const s = getServer(a1);
       if (!s) return void (await fail(interaction, "Сервер не найден."));
-      updateServer(a1, { pingEnabled: !s.pingEnabled });
-      return show(interaction, withNote(serverScreen(client, a1), `${onOff(!s.pingEnabled)} Пинг ролей: ${!s.pingEnabled ? "включён" : "выключен"}.`));
+      if (!s.factionCode) return void (await fail(interaction, "Сначала выберите фракцию этого сервера."));
+      const on = !factionPingEnabled(s.hubGuildId, s.factionCode);
+      setFactionPing(s.hubGuildId, s.factionCode, on);
+      return show(interaction, withNote(serverScreen(client, a1), `${onOff(on)} Пинг роли фракции: ${on ? "включён" : "выключен"}.`));
     }
+    case "fcs":
+      return show(interaction, factionsScreen(client, a1));
+    case "fptoggle": {
+      if (!getHub(a1)) return void (await fail(interaction, "Управляющий сервер не найден."));
+      const on = !factionPingEnabled(a1, a2);
+      setFactionPing(a1, a2, on);
+      return show(interaction, withNote(factionScreen(client, a1, a2), `${onOff(on)} Пинг роли фракции: ${on ? "включён" : "выключен"}.`));
+    }
+    case "srvsel_btn":
+      return show(interaction, serverScreen(client, a1));
     case "cf": {
       if (a1 === "hrm") return show(interaction, confirmScreen(`**Убрать «${guildLabel(client, a2)}» из управляющих?** Выбранные каналы будут забыты. Сделать можно, только если к нему не привязано фракционных серверов.`, `${P}do:hrm:${a2}`, `${P}hubsel_back:${a2}`));
       if (a1 === "srm") return show(interaction, confirmScreen(`**Убрать «${guildLabel(client, a2)}» из сети фракционных серверов?** Настройки сервера (фракция, роли, каналы) будут забыты; проверки ников и присутствия на нём прекратятся.`, `${P}do:srm:${a2}`, `${P}srv_back:${a2}`));

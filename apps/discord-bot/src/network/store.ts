@@ -61,10 +61,6 @@ export interface FactionServer {
   hubGuildId: string;
   /** Код фракции из KNOWN_FACTIONS (F_GANG_BLOODS…); null — ещё не выбрана. */
   factionCode: string | null;
-  /** Роли управляющего сервера, которые пингуются в сообщениях об этом сервере. */
-  pingRoleIds: string[];
-  /** Пинг ролей можно выключить, не стирая сами роли. */
-  pingEnabled: boolean;
   /** Канал НА ЭТОМ (фракционном) сервере: туда бот пишет игроку «установите ник по форме». */
   warnChannelId: string | null;
   /** Роль Capture на этом сервере. */
@@ -74,9 +70,26 @@ export interface FactionServer {
   features: Record<FeatureKey, boolean>;
 }
 
+/**
+ * Фракция на управляющем сервере: название (код) → роль → сервер. Роль может быть задана, пока сервера ещё нет.
+ * По этой роли бот пингует и понимает, чьё это собрание.
+ */
+export interface HubFaction {
+  hubGuildId: string;
+  /** Код фракции из KNOWN_FACTIONS. */
+  code: string;
+  /** Роли УПРАВЛЯЮЩЕГО сервера: пингуются в сообщениях о фракции; первая — роль собрания. */
+  roleIds: string[];
+  /** Пинг ролей можно выключить, не стирая сами роли. */
+  pingEnabled: boolean;
+}
+
+const factionKey = (hubGuildId: string, code: string): string => `${hubGuildId}|${code}`;
+
 interface NetworkData {
   hubs: Record<string, HubConfig>;
   servers: Record<string, FactionServer>;
+  factions: Record<string, HubFaction>;
   /** Общие выключатели: функция работает на сервере, только если включена и здесь, и у самого сервера. */
   features: Record<FeatureKey, boolean>;
 }
@@ -88,7 +101,7 @@ registerStoreFile(DATA_FILE);
 const allFeatures = (value: boolean): Record<FeatureKey, boolean> => Object.fromEntries(FEATURES.map((f) => [f.key, value])) as Record<FeatureKey, boolean>;
 
 function emptyStore(): NetworkData {
-  return { hubs: {}, servers: {}, features: allFeatures(true) };
+  return { hubs: {}, servers: {}, factions: {}, features: allFeatures(true) };
 }
 
 function mergeFeatures(raw: unknown, fallback: boolean): Record<FeatureKey, boolean> {
@@ -112,21 +125,38 @@ function load(): NetworkData {
       hubs[id] = { guildId: id, routes: h && typeof h.routes === "object" && h.routes ? h.routes : {} };
     }
     const servers: Record<string, FactionServer> = {};
+    const factions: Record<string, HubFaction> = {};
+    for (const f of Object.values<any>(raw.factions ?? {})) {
+      if (!f || typeof f.hubGuildId !== "string" || typeof f.code !== "string") continue;
+      factions[factionKey(f.hubGuildId, f.code)] = {
+        hubGuildId: f.hubGuildId,
+        code: f.code,
+        roleIds: Array.isArray(f.roleIds) ? f.roleIds.filter((x: unknown) => typeof x === "string") : [],
+        pingEnabled: typeof f.pingEnabled === "boolean" ? f.pingEnabled : true,
+      };
+    }
     for (const [id, s] of Object.entries<any>(raw.servers ?? {})) {
       if (!s || typeof s.hubGuildId !== "string") continue;
       servers[id] = {
         guildId: id,
         hubGuildId: s.hubGuildId,
         factionCode: typeof s.factionCode === "string" ? s.factionCode : null,
-        pingRoleIds: Array.isArray(s.pingRoleIds) ? s.pingRoleIds.filter((x: unknown) => typeof x === "string") : [],
-        pingEnabled: typeof s.pingEnabled === "boolean" ? s.pingEnabled : true,
         warnChannelId: typeof s.warnChannelId === "string" ? s.warnChannelId : null,
         captureRoleId: typeof s.captureRoleId === "string" ? s.captureRoleId : null,
         meetingVoiceChannelId: typeof s.meetingVoiceChannelId === "string" ? s.meetingVoiceChannelId : null,
         features: mergeFeatures(s.features, true),
       };
     }
-    return { hubs, servers, features: mergeFeatures(raw.features, true) };
+    // Старый формат: роли хранились на самом сервере. Переносим их на фракцию (если уже есть своя запись — не трогаем).
+    for (const [id, s] of Object.entries<any>(raw.servers ?? {})) {
+      const server = servers[id];
+      if (!server?.factionCode) continue;
+      const key = factionKey(server.hubGuildId, server.factionCode);
+      if (factions[key]) continue;
+      const roleIds: string[] = Array.isArray(s.pingRoleIds) ? s.pingRoleIds.filter((x: unknown) => typeof x === "string") : [];
+      if (roleIds.length || s.pingEnabled === false) factions[key] = { hubGuildId: server.hubGuildId, code: server.factionCode, roleIds, pingEnabled: s.pingEnabled !== false };
+    }
+    return { hubs, servers, factions, features: mergeFeatures(raw.features, true) };
   } catch (err) {
     console.error("[network] Не удалось прочитать файл сети серверов, начинаю с пустого:", err);
     return base;
@@ -173,9 +203,18 @@ export function featureOn(key: FeatureKey, serverGuildId: string): boolean {
 /** Канал маршрута на управляющем сервере. */
 export const routeChannel = (hubGuildId: string, key: RouteKey): string | null => data.hubs[hubGuildId]?.routes[key] ?? null;
 
+export const listHubFactions = (hubGuildId: string): HubFaction[] => Object.values(data.factions).filter((f) => f.hubGuildId === hubGuildId);
+export const getHubFaction = (hubGuildId: string, code: string): HubFaction | null => data.factions[factionKey(hubGuildId, code)] ?? null;
+/** Роли фракции на управляющем сервере (пусто, если не заданы). Первая — роль собрания. */
+export const factionRoleIds = (hubGuildId: string, code: string): string[] => data.factions[factionKey(hubGuildId, code)]?.roleIds ?? [];
+/** Роли фракции, к которой привязан сервер. */
+export const serverRoleIds = (server: FactionServer): string[] => (server.factionCode ? factionRoleIds(server.hubGuildId, server.factionCode) : []);
+export const factionPingEnabled = (hubGuildId: string, code: string): boolean => data.factions[factionKey(hubGuildId, code)]?.pingEnabled ?? true;
+
 /** Пинг ролей для сообщения об этом сервере: пустая строка, если пинг выключен или ролей нет. */
 export function pingText(server: FactionServer): string {
-  return server.pingEnabled && server.pingRoleIds.length ? server.pingRoleIds.map((id) => `<@&${id}>`).join(" ") : "";
+  if (!server.factionCode || !factionPingEnabled(server.hubGuildId, server.factionCode)) return "";
+  return serverRoleIds(server).map((id) => `<@&${id}>`).join(" ");
 }
 
 // ---------------- изменение ----------------
@@ -195,6 +234,7 @@ export function removeHub(guildId: string): Result {
   const attached = listServers(guildId).length;
   if (attached) return { ok: false, text: `К нему привязано фракционных серверов: ${attached}. Сначала уберите их или привяжите к другому.` };
   delete data.hubs[guildId];
+  for (const [k, f] of Object.entries(data.factions)) if (f.hubGuildId === guildId) delete data.factions[k];
   persist();
   return { ok: true };
 }
@@ -217,8 +257,6 @@ export function addServer(guildId: string, hubGuildId: string): Result {
     guildId,
     hubGuildId,
     factionCode: null,
-    pingRoleIds: [],
-    pingEnabled: true,
     warnChannelId: null,
     captureRoleId: null,
     meetingVoiceChannelId: null,
@@ -231,7 +269,29 @@ export function addServer(guildId: string, hubGuildId: string): Result {
 export function updateServer(guildId: string, patch: Partial<Omit<FactionServer, "guildId" | "features">>): Result {
   const s = data.servers[guildId];
   if (!s) return { ok: false, text: "Фракционный сервер не найден." };
+  if (patch.factionCode) {
+    const other = Object.values(data.servers).find((x) => x.guildId !== guildId && x.hubGuildId === s.hubGuildId && x.factionCode === patch.factionCode);
+    if (other) return { ok: false, text: `Эта фракция уже привязана к другому серверу (ID ${other.guildId}). Сначала освободите её там.` };
+  }
   Object.assign(s, patch);
+  persist();
+  return { ok: true };
+}
+
+export function setFactionRoles(hubGuildId: string, code: string, roleIds: string[]): Result {
+  if (!data.hubs[hubGuildId]) return { ok: false, text: "Управляющий сервер не найден." };
+  const key = factionKey(hubGuildId, code);
+  const f = data.factions[key] ?? (data.factions[key] = { hubGuildId, code, roleIds: [], pingEnabled: true });
+  f.roleIds = roleIds;
+  persist();
+  return { ok: true };
+}
+
+export function setFactionPing(hubGuildId: string, code: string, on: boolean): Result {
+  if (!data.hubs[hubGuildId]) return { ok: false, text: "Управляющий сервер не найден." };
+  const key = factionKey(hubGuildId, code);
+  const f = data.factions[key] ?? (data.factions[key] = { hubGuildId, code, roleIds: [], pingEnabled: true });
+  f.pingEnabled = on;
   persist();
   return { ok: true };
 }

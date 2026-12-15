@@ -30,6 +30,7 @@ import { initWarehouse } from "./warehouse/scheduler.js";
 import { initLogCheck } from "./logcheck/scheduler.js";
 import { startBackups } from "./storage.js";
 import { CONFIRM_PREFIX, MARK_PREFIX } from "./activity/render.js";
+import { WEEKLY_BUTTON_PREFIX, WEEKLY_MODAL_PREFIX, handleWeeklyButton, handleWeeklyModal, initWeeklyReminder } from "./activity/weekly.js";
 import { REMIND_OFF_BUTTON_ID, handleConfirmButton, handleMarkButton, initActivity } from "./activity/service.js";
 import { CANCEL_BUTTON_PREFIX, handleCancelButton, initCaptTracker } from "./captTracker/index.js";
 
@@ -113,6 +114,21 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return;
   }
 
+  if ((interaction.isButton() && interaction.customId.startsWith(WEEKLY_BUTTON_PREFIX)) || (interaction.isModalSubmit() && interaction.customId.startsWith(WEEKLY_MODAL_PREFIX))) {
+    try {
+      if (interaction.isButton()) await handleWeeklyButton(interaction);
+      else if (interaction.isModalSubmit()) await handleWeeklyModal(interaction);
+    } catch (err) {
+      console.error("[discord-bot] Не удалось обработать назначение собрания из напоминания:", err);
+      const payload = { content: "Произошла ошибка. Попробуйте ещё раз.", ephemeral: true } as const;
+      if (interaction.isRepliable()) {
+        if (interaction.deferred || interaction.replied) await interaction.editReply({ content: payload.content }).catch(() => {});
+        else await interaction.reply(payload).catch(() => {});
+      }
+    }
+    return;
+  }
+
   if (interaction.isButton() && interaction.customId === REMIND_OFF_BUTTON_ID) {
     try {
       await remind.handleRemindButton(interaction);
@@ -164,6 +180,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
 initCaptTracker(client);
 // Планировщик МП и собраний: анонсы, напоминания, итоги.
 initActivity(client);
+// Пятница 12:00 МСК: напоминание назначить собрания фракций на эту неделю (кнопки фракций, удаляется, когда всё назначено).
+initWeeklyReminder(client);
 // Автопроверка склада фракций: 4 раза в сутки читает логи gta5rp.com и шлёт подозрительных в канал.
 initWarehouse(client);
 // Проверка твинков: по средам и воскресеньям готовит результат к 09:00 МСК, использует тот же аккаунт и очередь, что и склад.
