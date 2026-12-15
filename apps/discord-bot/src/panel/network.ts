@@ -41,11 +41,15 @@ import { registerPanel, type Panel, type PanelInteraction } from "./core.js";
 import { channelSelectRow } from "./shared.js";
 import { btn, buildModal, fail, row, show, showDeferred, withNote, type Screen } from "./ui.js";
 import { hubNickServers, runForcedNickCheck } from "../network/nickCheck.js";
+import { handleNickButton } from "../network/nickActions.js";
 
 const ID = "nw";
 const P = `pn:${ID}:`;
 const NONE_RE = /^(none|нет|-)$/i;
 const onOff = (v: boolean): string => (v ? "✅" : "⏸");
+/** Кнопка-переключатель: надпись и цвет показывают ТЕКУЩЕЕ состояние (✅ зелёная — включено, ⏸ серая — выключено), нажатие переключает. */
+const toggleBtn = (customId: string, name: string, on: boolean) => btn(customId, `${onOff(on)} ${name}: ${on ? "вкл" : "выкл"}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
+const featureShort = (key: FeatureKey): string => (key === "nickCheck" ? "Ники" : "Присутствие");
 const factionName = (code: string | null): string => {
   if (!code) return "**не выбрана**";
   const f = KNOWN_FACTIONS.find((k) => k.code === code);
@@ -76,9 +80,9 @@ function homeScreen(client: Client): Screen {
 
 function featuresScreen(): Screen {
   return {
-    content: ["🌐 **Сеть › Функции** (общий выключатель; на каждом фракционном сервере функции ещё включаются отдельно)", ...FEATURES.map((f) => `${onOff(globalFeature(f.key))} ${f.title}`)].join("\n"),
+    content: ["🌐 **Сеть › Функции** (общий выключатель; на каждом фракционном сервере функции ещё включаются отдельно). Кнопка показывает текущее состояние, нажатие переключает:", ...FEATURES.map((f) => `${onOff(globalFeature(f.key))} ${f.title}`)].join("\n"),
     components: [
-      row(...FEATURES.map((f) => btn(`${P}ftoggle:${f.key}`, `${globalFeature(f.key) ? "⏸ Выключить" : "▶ Включить"}: ${f.key === "nickCheck" ? "ники" : "присутствие"}`, globalFeature(f.key) ? ButtonStyle.Secondary : ButtonStyle.Success))),
+      row(...FEATURES.map((f) => toggleBtn(`${P}ftoggle:${f.key}`, `Общий: ${featureShort(f.key)}`, globalFeature(f.key)))),
       row(btn(`${P}home`, "◀ Назад")),
     ],
   };
@@ -167,8 +171,8 @@ function serverScreen(client: Client, gid: string): Screen {
     `Роль Capture: ${roleLabel(client, gid, s.captureRoleId)}`,
     `Голосовой канал собраний: ${channelLabel(client, s.meetingVoiceChannelId)}`,
     "",
-    "**Функции на этом сервере:**",
-    ...FEATURES.map((f) => `${onOff(featureOn(f.key, gid))} ${f.title}${!globalFeature(f.key) ? " — **выключено глобально** (Сеть › Функции), на этом сервере не работает" : !s.features[f.key] ? " — выключено на этом сервере" : ""}`),
+    "**Функции на этом сервере** (кнопка показывает текущее состояние, нажатие переключает):",
+    ...FEATURES.map((f) => `${onOff(s.features[f.key])} ${f.title}${globalFeature(f.key) ? "" : " ⚠️ **выключено глобально** (Сеть › Функции): автоматически не работает"}`),
     ...(probs.length ? ["", "⚠️ **Не хватает:**", ...probs.map((p) => `• ${p}`)] : []),
   ];
   const factionSelect = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
@@ -183,13 +187,13 @@ function serverScreen(client: Client, gid: string): Screen {
       factionSelect,
       row(
         btn(`${P}ask:roles:${gid}`, "Роли для пинга", ButtonStyle.Primary),
-        btn(`${P}ptoggle:${gid}`, s.pingEnabled ? "⏸ Пинг" : "▶ Пинг", s.pingEnabled ? ButtonStyle.Secondary : ButtonStyle.Success),
+        toggleBtn(`${P}ptoggle:${gid}`, "Пинг", s.pingEnabled),
         btn(`${P}ask:warn:${gid}`, "Канал предупреждений"),
         btn(`${P}ask:cap:${gid}`, "Роль Capture"),
         btn(`${P}ask:voice:${gid}`, "Голосовой канал")
       ),
       row(
-        ...FEATURES.map((f) => btn(`${P}stoggle:${f.key}:${gid}`, `${s.features[f.key] ? "⏸" : "▶"} ${f.key === "nickCheck" ? "Ники" : "Присутствие"}`, s.features[f.key] ? ButtonStyle.Secondary : ButtonStyle.Success)),
+        ...FEATURES.map((f) => toggleBtn(`${P}stoggle:${f.key}:${gid}`, featureShort(f.key), s.features[f.key])),
         btn(`${P}nickrun:${gid}`, "🔍 Проверить ники", ButtonStyle.Primary),
         btn(`${P}cf:srm:${gid}`, "Убрать из сети", ButtonStyle.Danger),
         btn(`${P}srvs`, "◀ К списку")
@@ -291,6 +295,8 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
   const client = interaction.client;
   if (action === "m") return handleModal(interaction as ModalSubmitInteraction, a1, a2);
   if (action === "ask") return handleAsk(interaction as ButtonInteraction, a1, a2);
+  // Кнопки под сообщениями о никах (Предупредить / Снять роль / Кикнуть / Пропустить): a1 — id случая, a2 — этап, args[3] — действие.
+  if (action === "nick") return handleNickButton(interaction as ButtonInteraction, a1, a2, args[3]);
 
   if (interaction.isChannelSelectMenu()) {
     if (action !== "rpick") return;
@@ -346,14 +352,14 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
       const key = a1 as FeatureKey;
       if (!FEATURES.some((f) => f.key === key)) return;
       setGlobalFeature(key, !globalFeature(key));
-      return show(interaction, withNote(featuresScreen(), `✅ ${featureTitle(key)}: ${globalFeature(key) ? "включено" : "выключено"} (глобально).`));
+      return show(interaction, withNote(featuresScreen(), `${onOff(globalFeature(key))} ${featureTitle(key)}: ${globalFeature(key) ? "включено" : "выключено"} (глобально).`));
     }
     case "stoggle": {
       const key = a1 as FeatureKey;
       const s = getServer(a2);
       if (!s || !FEATURES.some((f) => f.key === key)) return void (await fail(interaction, "Сервер или функция не найдены."));
       setServerFeature(a2, key, !s.features[key]);
-      return show(interaction, withNote(serverScreen(client, a2), `✅ ${featureTitle(key)} на этом сервере: ${getServer(a2)!.features[key] ? "включено" : "выключено"}.`));
+      return show(interaction, withNote(serverScreen(client, a2), `${onOff(getServer(a2)!.features[key])} ${featureTitle(key)} на этом сервере: ${getServer(a2)!.features[key] ? "включено" : "выключено"}.`));
     }
     case "nickrun":
     case "nickrunhub": {
@@ -374,7 +380,7 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
       const s = getServer(a1);
       if (!s) return void (await fail(interaction, "Сервер не найден."));
       updateServer(a1, { pingEnabled: !s.pingEnabled });
-      return show(interaction, withNote(serverScreen(client, a1), `✅ Пинг ролей: ${!s.pingEnabled ? "включён" : "выключен"}.`));
+      return show(interaction, withNote(serverScreen(client, a1), `${onOff(!s.pingEnabled)} Пинг ролей: ${!s.pingEnabled ? "включён" : "выключен"}.`));
     }
     case "cf": {
       if (a1 === "hrm") return show(interaction, confirmScreen(`**Убрать «${guildLabel(client, a2)}» из управляющих?** Выбранные каналы будут забыты. Сделать можно, только если к нему не привязано фракционных серверов.`, `${P}do:hrm:${a2}`, `${P}hubsel_back:${a2}`));
@@ -404,7 +410,7 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
 const panel: Panel = {
   id: ID,
   allowed: (userId) => isCreatorOrModerator(userId),
-  denyText: "Сеть серверов настраивают создатель и модераторы бота.",
+  denyText: "Это доступно только создателю и модераторам бота.",
   async open(interaction: ChatInputCommandInteraction) {
     await interaction.reply({ ...homeScreen(interaction.client), ephemeral: true, allowedMentions: { parse: [] } });
   },
