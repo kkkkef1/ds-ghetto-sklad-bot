@@ -47,5 +47,19 @@ export function checkNick(nick: string | null | undefined): NickVerdict {
   return { ok: true, soft, name: kept.join("_"), number };
 }
 
+/**
+ * Что можно вытащить из ника, даже если он не по форме: номер в конце (1–7 цифр) и слова имени
+ * (без приписок вроде «cpt»). Нужен для поиска игрока в логах («Сменить принудительно»).
+ */
+export function nickHints(nick: string | null | undefined): { number: string | null; words: string[] } {
+  const raw = (nick ?? "").trim();
+  if (!raw) return { number: null, words: [] };
+  const m = raw.match(NUMBER_TAIL_RE);
+  const number = m?.[1] ?? null;
+  const namePart = (m && m.index !== undefined ? raw.slice(0, m.index) : raw).replace(DECOR_RE, " ").replace(EDGE_RE, "").trim();
+  const words = namePart.split(/[\s_]+/u).filter((w) => /\p{L}/u.test(w) && !TAG_RE.test(w) && WORD_RE.test(w));
+  return { number, words };
+}
+
 /** Текст для сообщения о нарушении (используется в панели и в предупреждении игроку). */
 export const NICK_FORM = "Имя_Фамилия [номер паспорта]";

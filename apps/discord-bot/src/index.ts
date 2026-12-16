@@ -13,6 +13,7 @@ import { syncGuildCommands } from "./network/commandSync.js";
 import * as remind from "./commands/remind.js";
 import * as autosliv from "./commands/autosliv.js";
 import { initNickRecheck } from "./network/nickCheck.js";
+import { initWeeklyBackup } from "./weeklyBackup.js";
 import { isFactionServer } from "./network/store.js";
 import { initChannelArchive } from "./archive/sessionChannels.js";
 import { handlePanelInteraction, isPanelInteraction, type PanelInteraction } from "./panel/core.js";
@@ -205,6 +206,7 @@ initLogCheck(client);
 // /autosliv: после перезапуска убираем недокачанное и сообщаем тем, чей запрос прервался.
 autosliv.initAutosliv(client);
 initNickRecheck(client);
+initWeeklyBackup(client);
 // Каналы слива и автослива: через 7 дней в архив, ещё через 30 дней удаляются.
 initChannelArchive(client);
 // Бэкапы файлов настроек (раз в 6 часов, хранятся 14 суток) и защита от повреждения при записи.

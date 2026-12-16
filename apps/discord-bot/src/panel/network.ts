@@ -52,6 +52,7 @@ import { DEFAULT_MATERIAL_TEXT, MATERIAL_TEXT_MAX } from "../network/materialLog
 import { publishPanel, refreshAllPanels } from "../network/material.js";
 import { hubNickServers, runForcedNickCheck } from "../network/nickCheck.js";
 import { handleNickButton } from "../network/nickActions.js";
+import { sendBackupNow } from "../weeklyBackup.js";
 
 const ID = "nw";
 const P = `pn:${ID}:`;
@@ -84,7 +85,7 @@ function homeScreen(client: Client): Screen {
   }
   return {
     content: lines.join("\n"),
-    components: [row(btn(`${P}hubs`, "Управляющие серверы", ButtonStyle.Primary), btn(`${P}srvs`, "Фракционные серверы", ButtonStyle.Primary), btn(`${P}feat`, "Функции"))],
+    components: [row(btn(`${P}hubs`, "Управляющие серверы", ButtonStyle.Primary), btn(`${P}srvs`, "Фракционные серверы", ButtonStyle.Primary), btn(`${P}feat`, "Функции")), row(btn(`${P}backup`, "📦 Прислать архив настроек владельцу"))],
   };
 }
 
@@ -474,6 +475,13 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
   switch (action) {
     case "home":
       return show(interaction, homeScreen(client));
+    case "backup": {
+      // Отправка в личку занимает пару секунд: подтверждаем нажатие и потом перерисовываем экран.
+      const btnI = interaction as ButtonInteraction;
+      await btnI.deferUpdate();
+      const result = await sendBackupNow(client);
+      return showDeferred(btnI, withNote(homeScreen(client), result.text));
+    }
     case "hubs":
       return show(interaction, hubsScreen(client));
     case "srvs":

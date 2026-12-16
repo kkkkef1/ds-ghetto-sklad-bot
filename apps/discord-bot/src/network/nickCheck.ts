@@ -19,6 +19,7 @@ import { closeCase, editCaseMessage, sendCaseMessage, serverName } from "./nickM
 export interface NickIssue {
   userId: string;
   username: string;
+  avatarUrl?: string;
   nickname: string | null;
   text: string;
   /** Только приписка (cpt и т. п.). */
@@ -85,7 +86,7 @@ export async function scanNicks(client: Client, serverGuildId: string): Promise<
       scan.checked++;
       scan.capturerIds.add(member.id);
       const verdict = checkNick(member.nickname);
-      const base = { userId: member.id, username: member.user.username, nickname: member.nickname };
+      const base = { userId: member.id, username: member.user.username, avatarUrl: member.user.displayAvatarURL({ size: 64 }), nickname: member.nickname };
       if (!verdict.ok) bad.push({ ...base, text: verdict.text, soft: false });
       else if (verdict.soft) soft.push({ ...base, text: SOFT_TEXT, soft: true });
       else {
@@ -155,7 +156,7 @@ export async function publishNickReport(client: Client, scan: NickScan, startedB
 
   let created = 0;
   for (const issue of batch) {
-    const c = newCase({ serverGuildId: gid, hubGuildId: scan.server.hubGuildId, userId: issue.userId, username: issue.username });
+    const c = newCase({ serverGuildId: gid, hubGuildId: scan.server.hubGuildId, userId: issue.userId, username: issue.username, avatarUrl: issue.avatarUrl });
     const msg: NickCaseMessage = { stage: 1, channelId: target.id, messageId: "", nickname: issue.nickname, text: issue.text, soft: issue.soft, sentAt: Date.now(), actions: [] };
     c.messages.push(msg);
     try {

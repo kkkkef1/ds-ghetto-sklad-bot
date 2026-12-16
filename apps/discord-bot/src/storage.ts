@@ -56,6 +56,11 @@ export function registerStoreFile(file: string): void {
   registered.add(path.resolve(file));
 }
 
+/** Все подключённые к бэкапам файлы настроек (полные пути). */
+export function registeredFiles(): string[] {
+  return [...registered];
+}
+
 /** Есть ли основной файл настроек. */
 export function hasStoreFile(file: string): boolean {
   return existsSync(file);

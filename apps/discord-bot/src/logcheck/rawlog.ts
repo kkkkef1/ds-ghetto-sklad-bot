@@ -22,7 +22,7 @@ import { addDaysToKey, formatDateKey, mskDateKey, mskToUtcMs } from "../activity
 import { parseSiteTime } from "../warehouse/actions.js";
 import { openResultPage, raiseRowCount, searchFactionLogs, type LogRow, type SearchResult } from "../warehouse/logsPage.js";
 
-export const RAW_KEEP_DAYS = 30;
+export const RAW_KEEP_DAYS = 180;
 const DEFAULT_MAX_PAGES = 150;
 
 function rawDir(): string {

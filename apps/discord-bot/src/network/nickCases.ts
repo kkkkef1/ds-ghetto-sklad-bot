@@ -15,7 +15,7 @@ export const RECHECK_AFTER_MS = 12 * 60 * 60_000;
 /** Закрытые случаи хранятся ещё столько, потом удаляются. */
 const KEEP_CLOSED_MS = 30 * 24 * 60 * 60_000;
 
-export type NickActionKind = "warn" | "role" | "kick" | "skip";
+export type NickActionKind = "warn" | "role" | "kick" | "skip" | "rename";
 
 export interface NickAction {
   kind: NickActionKind;
@@ -36,8 +36,10 @@ export interface NickCaseMessage {
   soft: boolean;
   sentAt: number;
   actions: NickAction[];
-  /** Вместо этого сообщения отправлено более новое (предупреждение №2): кнопки отключены. */
+  /** Вместо этого сообщения отправлено более новое (предупреждение №2): оно становится серым и без кнопок. */
   superseded?: boolean;
+  /** Вопрос «Сменить ник на … ? Да / Нет», который сейчас висит под этим предупреждением (кнопка «Сменить принудительно»). */
+  pending?: { name: string; id: string; channelId: string; messageId: string };
 }
 
 export interface NickCase {
@@ -46,6 +48,8 @@ export interface NickCase {
   hubGuildId: string;
   userId: string;
   username: string;
+  /** Аватар игрока для карточки (ссылка Discord на момент проверки). */
+  avatarUrl?: string;
   createdAt: number;
   /** Когда нужна повторная проверка; null — её не будет (уже сделана или случай закрыт). */
   recheckAt: number | null;
@@ -101,7 +105,7 @@ export const openCaseFor = (serverGuildId: string, userId: string): NickCase | n
 export const openCasesOf = (serverGuildId: string): NickCase[] => listCases().filter((c) => !c.closed && c.serverGuildId === serverGuildId);
 
 /** Новый случай (ещё не сохранён: сохраняется после того, как сообщение ушло в канал, см. addCase). */
-export function newCase(base: Pick<NickCase, "serverGuildId" | "hubGuildId" | "userId" | "username">): NickCase {
+export function newCase(base: Pick<NickCase, "serverGuildId" | "hubGuildId" | "userId" | "username" | "avatarUrl">): NickCase {
   const now = Date.now();
   return { ...base, id: randomBytes(4).toString("hex"), createdAt: now, recheckAt: now + RECHECK_AFTER_MS, closed: null, messages: [] };
 }

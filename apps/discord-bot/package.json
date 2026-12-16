@@ -9,7 +9,8 @@
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js --external:discord.js --external:dotenv --external:playwright",
     "deploy-commands": "tsx src/deploy-commands.ts",
     "typecheck": "tsc --noEmit",
-    "wh-proto": "tsx src/warehouse/prototype.ts"
+    "wh-proto": "tsx src/warehouse/prototype.ts",
+    "restore-backup": "tsx src/restoreBackup.ts"
   },
   "dependencies": {
     "@workspace/log-analyzer": "workspace:*",
