@@ -2,7 +2,7 @@
 //
 // На фракционном сервере в канале запросов лежит сообщение с текстом и кнопкой «Сделать запрос». Игрок заполняет окно,
 // бот публикует цветную карточку (жёлтая → зелёная при одобрении / красная при отказе) с пингом ролей администрации,
-// под ней создаёт публичную ветку. «Одобрить» и «Отказать» нажимают только роли администрации сервера и не автор.
+// под ней создаёт публичную ветку. «Одобрить» и «Отказать» нажимают только роли администрации сервера.
 // Данные запросов — materialStore.ts, расчёт и тексты — materialLogic.ts.
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, type ButtonInteraction, type Client, type Message, type ModalSubmitInteraction, type ThreadChannel } from "discord.js";
@@ -21,7 +21,8 @@ const isUnknown = (err: unknown): boolean => (err as { code?: number })?.code ==
 
 function panelPayload() {
   return {
-    content: getMaterialText() ?? DEFAULT_MATERIAL_TEXT,
+    content: "",
+    embeds: [new EmbedBuilder().setColor(0x5865f2).setDescription(getMaterialText() ?? DEFAULT_MATERIAL_TEXT)],
     components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(NEW_ID).setLabel("Сделать запрос").setStyle(ButtonStyle.Success))],
     allowedMentions: { parse: [] as never[] },
   };
@@ -110,11 +111,10 @@ async function threadOf(client: Client, r: MaterialRequest): Promise<ThreadChann
 
 const reply = (i: ButtonInteraction | ModalSubmitInteraction, content: string) => i.reply({ content, ephemeral: true });
 
-/** Может ли этот человек решать запрос: роль администрации сервера и не автор. Возвращает текст отказа или null. */
+/** Может ли этот человек решать запрос: нужна роль администрации сервера (автору с такой ролью тоже можно). Возвращает текст отказа или null. */
 async function denyReason(i: ButtonInteraction | ModalSubmitInteraction, r: MaterialRequest): Promise<string | null> {
   const s = getServer(r.guildId);
   if (!s || i.guildId !== r.guildId) return "Запрос относится к другому серверу.";
-  if (r.authorId === i.user.id) return "Свой запрос одобрять и отклонять нельзя.";
   const member = await i.guild?.members.fetch(i.user.id).catch(() => null);
   if (!member || !s.adminRoleIds.some((id) => member.roles.cache.has(id))) return "Решать запросы могут только роли администрации, указанные для этого сервера.";
   return null;
