@@ -30,6 +30,7 @@ import { initWarehouse } from "./warehouse/scheduler.js";
 import { initLogCheck } from "./logcheck/scheduler.js";
 import { startBackups } from "./storage.js";
 import { CONFIRM_PREFIX, MARK_PREFIX } from "./activity/render.js";
+import { MATERIAL_PREFIX, handleMaterialButton, handleMaterialModal } from "./network/material.js";
 import { WEEKLY_BUTTON_PREFIX, WEEKLY_MODAL_PREFIX, handleWeeklyButton, handleWeeklyModal, initWeeklyReminder } from "./activity/weekly.js";
 import { REMIND_OFF_BUTTON_ID, handleConfirmButton, handleMarkButton, initActivity } from "./activity/service.js";
 import { CANCEL_BUTTON_PREFIX, handleCancelButton, initCaptTracker } from "./captTracker/index.js";
@@ -110,6 +111,19 @@ client.on(Events.InteractionCreate, async (interaction) => {
       } else {
         await interaction.reply(payload).catch(() => {});
       }
+    }
+    return;
+  }
+
+  if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith(MATERIAL_PREFIX)) {
+    try {
+      if (interaction.isButton()) await handleMaterialButton(interaction);
+      else await handleMaterialModal(interaction);
+    } catch (err) {
+      console.error("[discord-bot] Не удалось обработать запрос материалов:", err);
+      const payload = { content: "Произошла ошибка. Попробуйте ещё раз.", ephemeral: true } as const;
+      if (interaction.deferred || interaction.replied) await interaction.followUp(payload).catch(() => {});
+      else await interaction.reply(payload).catch(() => {});
     }
     return;
   }

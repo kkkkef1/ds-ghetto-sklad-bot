@@ -43,6 +43,7 @@ export const routeDef = (key: string): RouteDef | undefined => ROUTES.find((r) =
 export const FEATURES = [
   { key: "meetingPresence", title: "Автоподтверждение присутствия на собрании" },
   { key: "nickCheck", title: "Проверка ников каптеров (роль Capture)" },
+  { key: "materialRequests", title: "Запрос материалов (кнопка, форма, одобрение администрацией)" },
 ] as const;
 export type FeatureKey = (typeof FEATURES)[number]["key"];
 export const featureTitle = (key: FeatureKey): string => FEATURES.find((f) => f.key === key)!.title;
@@ -67,6 +68,12 @@ export interface FactionServer {
   captureRoleId: string | null;
   /** Голосовой канал собраний на этом сервере. */
   meetingVoiceChannelId: string | null;
+  /** Канал НА ЭТОМ сервере, где лежит сообщение «Запрос материалов» и появляются запросы. */
+  requestChannelId: string | null;
+  /** Сообщение с текстом и кнопкой «Сделать запрос» в этом канале (бот правит его при смене текста). */
+  requestPanelMessageId: string | null;
+  /** Роли администрации ЭТОГО сервера (игровой): их пингуют запросы, и только они одобряют и отказывают. */
+  adminRoleIds: string[];
   features: Record<FeatureKey, boolean>;
 }
 
@@ -90,6 +97,8 @@ interface NetworkData {
   hubs: Record<string, HubConfig>;
   servers: Record<string, FactionServer>;
   factions: Record<string, HubFaction>;
+  /** Текст сообщения «Запрос материалов» (один для всех фракций); null — стандартный. */
+  materialText: string | null;
   /** Общие выключатели: функция работает на сервере, только если включена и здесь, и у самого сервера. */
   features: Record<FeatureKey, boolean>;
 }
@@ -101,7 +110,7 @@ registerStoreFile(DATA_FILE);
 const allFeatures = (value: boolean): Record<FeatureKey, boolean> => Object.fromEntries(FEATURES.map((f) => [f.key, value])) as Record<FeatureKey, boolean>;
 
 function emptyStore(): NetworkData {
-  return { hubs: {}, servers: {}, factions: {}, features: allFeatures(true) };
+  return { hubs: {}, servers: {}, factions: {}, materialText: null, features: allFeatures(true) };
 }
 
 function mergeFeatures(raw: unknown, fallback: boolean): Record<FeatureKey, boolean> {
@@ -144,6 +153,9 @@ function load(): NetworkData {
         warnChannelId: typeof s.warnChannelId === "string" ? s.warnChannelId : null,
         captureRoleId: typeof s.captureRoleId === "string" ? s.captureRoleId : null,
         meetingVoiceChannelId: typeof s.meetingVoiceChannelId === "string" ? s.meetingVoiceChannelId : null,
+        requestChannelId: typeof s.requestChannelId === "string" ? s.requestChannelId : null,
+        requestPanelMessageId: typeof s.requestPanelMessageId === "string" ? s.requestPanelMessageId : null,
+        adminRoleIds: Array.isArray(s.adminRoleIds) ? s.adminRoleIds.filter((x: unknown) => typeof x === "string") : [],
         features: mergeFeatures(s.features, true),
       };
     }
@@ -156,7 +168,7 @@ function load(): NetworkData {
       const roleIds: string[] = Array.isArray(s.pingRoleIds) ? s.pingRoleIds.filter((x: unknown) => typeof x === "string") : [];
       if (roleIds.length || s.pingEnabled === false) factions[key] = { hubGuildId: server.hubGuildId, code: server.factionCode, roleIds, pingEnabled: s.pingEnabled !== false };
     }
-    return { hubs, servers, factions, features: mergeFeatures(raw.features, true) };
+    return { hubs, servers, factions, materialText: typeof raw.materialText === "string" ? raw.materialText : null, features: mergeFeatures(raw.features, true) };
   } catch (err) {
     console.error("[network] Не удалось прочитать файл сети серверов, начинаю с пустого:", err);
     return base;
@@ -260,6 +272,9 @@ export function addServer(guildId: string, hubGuildId: string): Result {
     warnChannelId: null,
     captureRoleId: null,
     meetingVoiceChannelId: null,
+    requestChannelId: null,
+    requestPanelMessageId: null,
+    adminRoleIds: [],
     features: allFeatures(true),
   };
   persist();
@@ -309,6 +324,12 @@ export function setServerFeature(guildId: string, key: FeatureKey, value: boolea
   s.features[key] = value;
   persist();
   return { ok: true };
+}
+
+export const getMaterialText = (): string | null => data.materialText;
+export function setMaterialText(text: string | null): void {
+  data.materialText = text;
+  persist();
 }
 
 export function setGlobalFeature(key: FeatureKey, value: boolean): void {

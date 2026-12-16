@@ -18,6 +18,7 @@ import {
   factionPingEnabled,
   featureTitle,
   getHub,
+  getMaterialText,
   getServer,
   globalFeature,
   isFactionServer,
@@ -33,6 +34,7 @@ import {
   setFactionPing,
   setFactionRoles,
   setGlobalFeature,
+  setMaterialText,
   setRoute,
   setServerFeature,
   updateServer,
@@ -46,6 +48,8 @@ import { shortFactionName } from "../logcheck/report.js";
 import { registerPanel, type Panel, type PanelInteraction } from "./core.js";
 import { channelSelectRow } from "./shared.js";
 import { btn, buildModal, fail, row, show, showDeferred, withNote, type Screen } from "./ui.js";
+import { DEFAULT_MATERIAL_TEXT, MATERIAL_TEXT_MAX } from "../network/materialLogic.js";
+import { publishPanel, refreshAllPanels } from "../network/material.js";
 import { hubNickServers, runForcedNickCheck } from "../network/nickCheck.js";
 import { handleNickButton } from "../network/nickActions.js";
 
@@ -55,7 +59,7 @@ const NONE_RE = /^(none|нет|-)$/i;
 const onOff = (v: boolean): string => (v ? "✅" : "⏸");
 /** Кнопка-переключатель: надпись и цвет показывают ТЕКУЩЕЕ состояние (✅ зелёная — включено, ⏸ серая — выключено), нажатие переключает. */
 const toggleBtn = (customId: string, name: string, on: boolean) => btn(customId, `${onOff(on)} ${name}: ${on ? "вкл" : "выкл"}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
-const featureShort = (key: FeatureKey): string => (key === "nickCheck" ? "Ники" : "Присутствие");
+const featureShort = (key: FeatureKey): string => (key === "nickCheck" ? "Ники" : key === "materialRequests" ? "Материалы" : "Присутствие");
 const factionName = (code: string | null): string => {
   if (!code) return "**не выбрана**";
   const f = KNOWN_FACTIONS.find((k) => k.code === code);
@@ -89,7 +93,7 @@ function featuresScreen(): Screen {
     content: ["🌐 **Сеть › Функции** (общий выключатель; на каждом фракционном сервере функции ещё включаются отдельно). Кнопка показывает текущее состояние, нажатие переключает:", ...FEATURES.map((f) => `${onOff(globalFeature(f.key))} ${f.title}`)].join("\n"),
     components: [
       row(...FEATURES.map((f) => toggleBtn(`${P}ftoggle:${f.key}`, `Общий: ${featureShort(f.key)}`, globalFeature(f.key)))),
-      row(btn(`${P}home`, "◀ Назад")),
+      row(btn(`${P}ask:mtext:x`, "Текст «Запрос материалов»", ButtonStyle.Primary), btn(`${P}home`, "◀ Назад")),
     ],
   };
 }
@@ -209,6 +213,11 @@ function problems(s: FactionServer): string[] {
     if (!s.factionCode) out.push("присутствие: не выбрана фракция");
     if (s.factionCode && !serverRoleIds(s).length) out.push("присутствие: у фракции не задана роль (Сеть › управляющий › Фракции и роли): по ней бот понимает, какое собрание проходит в этом канале");
   }
+  if (featureOn("materialRequests", s.guildId)) {
+    if (!s.requestChannelId) out.push("запрос материалов: не задан канал запросов");
+    if (!s.adminRoleIds.length) out.push("запрос материалов: не заданы роли администрации (они пингуются и решают запросы)");
+    if (s.requestChannelId && !s.requestPanelMessageId) out.push("запрос материалов: сообщение с кнопкой ещё не отправлено в канал");
+  }
   return out;
 }
 
@@ -223,6 +232,8 @@ function serverScreen(client: Client, gid: string): Screen {
     `Канал предупреждений игрокам: ${channelLabel(client, s.warnChannelId)}`,
     `Роль Capture: ${roleLabel(client, gid, s.captureRoleId)}`,
     `Голосовой канал собраний: ${channelLabel(client, s.meetingVoiceChannelId)}`,
+    `Канал запросов материалов: ${channelLabel(client, s.requestChannelId)} · сообщение с кнопкой: ${s.requestPanelMessageId ? "отправлено" : "нет"}`,
+    `Роли администрации (этого сервера): ${s.adminRoleIds.length ? s.adminRoleIds.map((id) => roleLabel(client, gid, id)).join(", ") : "не заданы"}`,
     "",
     "**Функции на этом сервере** (кнопка показывает текущее состояние, нажатие переключает):",
     ...FEATURES.map((f) => `${onOff(s.features[f.key])} ${f.title}${globalFeature(f.key) ? "" : " ⚠️ **выключено глобально** (Сеть › Функции): автоматически не работает"}`),
@@ -245,12 +256,9 @@ function serverScreen(client: Client, gid: string): Screen {
         btn(`${P}ask:cap:${gid}`, "Роль Capture"),
         btn(`${P}ask:voice:${gid}`, "Голосовой канал")
       ),
-      row(
-        ...FEATURES.map((f) => toggleBtn(`${P}stoggle:${f.key}:${gid}`, featureShort(f.key), s.features[f.key])),
-        btn(`${P}nickrun:${gid}`, "🔍 Проверить ники", ButtonStyle.Primary),
-        btn(`${P}cf:srm:${gid}`, "Убрать из сети", ButtonStyle.Danger),
-        btn(`${P}srvs`, "◀ К списку")
-      ),
+      row(...FEATURES.map((f) => toggleBtn(`${P}stoggle:${f.key}:${gid}`, featureShort(f.key), s.features[f.key])), btn(`${P}nickrun:${gid}`, "🔍 Проверить ники", ButtonStyle.Primary)),
+      row(btn(`${P}ask:reqch:${gid}`, "Канал запросов"), btn(`${P}ask:admroles:${gid}`, "Роли администрации"), btn(`${P}pubpanel:${gid}`, "📨 Сообщение запросов", ButtonStyle.Primary)),
+      row(btn(`${P}cf:srm:${gid}`, "Убрать из сети", ButtonStyle.Danger), btn(`${P}srvs`, "◀ К списку")),
     ],
   };
 }
@@ -266,9 +274,16 @@ async function handleAsk(i: ButtonInteraction, kind: string, gid: string, code?:
     if (!getHub(gid) || !code) return void (await fail(i, "Управляющий сервер не найден."));
     return void (await i.showModal(buildModal(`${P}m:froles:${gid}:${code}`, `Роль: ${factionName(code).replace(/\*/g, "")}`.slice(0, 45), [{ id: "roles", label: "ID или @роли управляющего сервера; none — очистить", value: factionRoleIds(gid, code).join(" "), required: true, long: true }])));
   }
+  if (kind === "mtext") {
+    return void (await i.showModal(buildModal(`${P}m:mtext:x`, "Текст «Запрос материалов»", [{ id: "text", label: "Текст сообщения (none — стандартный)", value: getMaterialText() ?? DEFAULT_MATERIAL_TEXT, required: true, long: true, maxLength: MATERIAL_TEXT_MAX }])));
+  }
   const s = getServer(gid);
   if (!s) return void (await fail(i, "Такого фракционного сервера уже нет."));
   switch (kind) {
+    case "reqch":
+      return void (await i.showModal(buildModal(`${P}m:reqch:${gid}`, "Канал запросов материалов", [{ id: "ch", label: "ID канала ЭТОГО сервера; none — убрать", value: s.requestChannelId ?? "", required: true }])));
+    case "admroles":
+      return void (await i.showModal(buildModal(`${P}m:admroles:${gid}`, "Роли администрации", [{ id: "roles", label: "ID или @роли ЭТОГО сервера; none — очистить", value: s.adminRoleIds.join(" "), required: true, long: true }])));
     case "roles":
       if (!s.factionCode) return void (await fail(i, "Сначала выберите фракцию этого сервера."));
       return void (await i.showModal(buildModal(`${P}m:roles:${gid}`, "Роль фракции", [{ id: "roles", label: "ID или @роли управляющего сервера; none — очистить", value: serverRoleIds(s).join(" "), required: true, long: true }])));
@@ -300,6 +315,17 @@ async function saveFactionRoles(client: Client, hub: string, code: string, raw: 
   return { ok: true, note: `✅ Роль фракции: ${ids.map((id) => roleLabel(client, hub, id)).join(", ")}.` };
 }
 
+async function handleMaterialTextModal(i: ModalSubmitInteraction): Promise<void> {
+  const raw = i.fields.getTextInputValue("text").trim();
+  if (NONE_RE.test(raw)) setMaterialText(null);
+  else if (!raw) return void (await fail(i, "Текст пустой. Ничего не изменено."));
+  else setMaterialText(raw);
+  await i.deferUpdate().catch(() => {});
+  const res = await refreshAllPanels(i.client);
+  const note = `✅ Текст сохранён. Обновлено сообщений на серверах: ${res.updated}${res.failed.length ? `. ⚠️ Не удалось обновить: ${res.failed.join(", ")}` : ""}.`;
+  await showDeferred(i, withNote(featuresScreen(), note));
+}
+
 async function handleFactionRolesModal(i: ModalSubmitInteraction, hub: string, code: string): Promise<void> {
   if (!getHub(hub)) return void (await fail(i, "Управляющий сервер не найден."));
   const res = await saveFactionRoles(i.client, hub, code, i.fields.getTextInputValue("roles").trim());
@@ -317,6 +343,35 @@ async function handleModal(i: ModalSubmitInteraction, kind: string, gid: string)
     if (!s.factionCode) return void (await fail(i, "Сначала выберите фракцию этого сервера."));
     const res = await saveFactionRoles(client, s.hubGuildId, s.factionCode, get("roles"));
     return res.ok ? done(res.note) : void (await fail(i, res.text));
+  }
+  if (kind === "reqch") {
+    const raw = get("ch");
+    if (NONE_RE.test(raw)) {
+      updateServer(gid, { requestChannelId: null, requestPanelMessageId: null });
+      return done("✅ Канал запросов убран.");
+    }
+    const id = parseIds(raw)[0];
+    if (!id) return void (await fail(i, "Не нашёл ID канала. Скопируйте ID правой кнопкой (режим разработчика) или вставьте #канал."));
+    const res = await checkTextChannelIn(client, gid, id);
+    if (!res.ok) return void (await fail(i, res.text));
+    // Другой канал: старое сообщение с кнопкой там остаётся, для нового канала бот отправит новое.
+    updateServer(gid, id === s.requestChannelId ? {} : { requestChannelId: res.id, requestPanelMessageId: null });
+    return done(`✅ Канал запросов материалов: #${res.name}. Нажмите «Сообщение запросов», чтобы отправить в него сообщение с кнопкой.`);
+  }
+  if (kind === "admroles") {
+    const raw = get("roles");
+    if (NONE_RE.test(raw)) {
+      updateServer(gid, { adminRoleIds: [] });
+      return done("✅ Роли администрации очищены.");
+    }
+    const ids = parseIds(raw);
+    if (!ids.length) return void (await fail(i, "Не нашёл ни одного ID. Укажите ID или @упоминания через пробел."));
+    for (const id of ids) {
+      const res = await checkRoleIn(client, gid, id);
+      if (!res.ok) return void (await fail(i, `${res.text} Роли берутся с ЭТОГО фракционного сервера. Ничего не изменено.`));
+    }
+    updateServer(gid, { adminRoleIds: ids });
+    return done(`✅ Роли администрации: ${ids.map((id) => roleLabel(client, gid, id)).join(", ")}.`);
   }
   if (kind === "warn" || kind === "voice") {
     const raw = get("ch");
@@ -366,6 +421,7 @@ async function attach(client: Client, i: PanelInteraction, guildId: string, hubI
 async function handle(interaction: PanelInteraction, args: string[]): Promise<void> {
   const [action, a1, a2] = args;
   const client = interaction.client;
+  if (action === "m" && a1 === "mtext") return handleMaterialTextModal(interaction as ModalSubmitInteraction);
   if (action === "m" && a1 === "froles") return handleFactionRolesModal(interaction as ModalSubmitInteraction, a2, args[3]);
   if (action === "m") return handleModal(interaction as ModalSubmitInteraction, a1, a2);
   if (action === "ask") return handleAsk(interaction as ButtonInteraction, a1, a2, args[3]);
@@ -462,6 +518,13 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
     }
     case "fcs":
       return show(interaction, factionsScreen(client, a1));
+    case "pubpanel": {
+      if (!getServer(a1)) return void (await fail(interaction, "Сервер не найден."));
+      const btnI = interaction as ButtonInteraction;
+      await btnI.deferUpdate();
+      const res = await publishPanel(client, a1);
+      return showDeferred(btnI, withNote(serverScreen(client, a1), res.ok ? `✅ Сообщение запроса материалов ${res.action}.` : `⚠️ ${res.text}`));
+    }
     case "fptoggle": {
       if (!getHub(a1)) return void (await fail(interaction, "Управляющий сервер не найден."));
       const on = !factionPingEnabled(a1, a2);
