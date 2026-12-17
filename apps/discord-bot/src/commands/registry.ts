@@ -18,13 +18,14 @@ import * as twink from "./twink.js";
 import * as autosliv from "./autosliv.js";
 import * as autoslivAdmin from "./autoslivAdmin.js";
 import * as network from "./network.js";
+import * as exportlogs from "./exportlogs.js";
 
 export interface Command {
   data: { name: string; toJSON(): any };
   execute: (interaction: ChatInputCommandInteraction) => Promise<void>;
 }
 
-export const commandModules: Command[] = [startSession, stopSession, captAdmin, announce, mp, meeting, snew, sedit, lcheck, remind, help, sklad, twink, autosliv, autoslivAdmin, network];
+export const commandModules: Command[] = [startSession, stopSession, captAdmin, announce, mp, meeting, snew, sedit, lcheck, remind, help, sklad, twink, autosliv, autoslivAdmin, network, exportlogs];
 
 /**
  * Команды, разрешённые на фракционных серверах: никаких. Самих команд на таких серверах в Discord нет
