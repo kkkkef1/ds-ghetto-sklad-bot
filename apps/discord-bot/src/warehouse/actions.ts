@@ -141,7 +141,11 @@ export function parseAction(row: LogRow): WarehouseAction | null {
 const WEAPON_WORDS =
   /(rifle|pistol|smg|shotgun|carbine|sniper|revolver|machine\s?gun|assault|pump|\bak-?47\b|\bmp5\b|винтовк|пистолет|автомат|дробовик|карабин|револьвер|снайпер)/i;
 
+/** Не оружие, даже если в названии есть износ/серийник: стаб-пак. */
+const NOT_WEAPON_RE = /(стаб[\s\-_]*пак|stab[\s\-_]*pack)/i;
+
 /** Оружие узнаём по серийнику/износу в названии («(588608XX)», «(95%)») либо по типовым названиям. */
 export function isWeapon(rawItem: string): boolean {
+  if (NOT_WEAPON_RE.test(rawItem)) return false;
   return /\(\s*\d{4,}X{1,3}\s*\)/i.test(rawItem) || /\(\s*[A-Z]{2,}\d{3,}\s*\)/.test(rawItem) || /\(\s*\d{1,3}%\s*\)/.test(rawItem) || WEAPON_WORDS.test(rawItem);
 }

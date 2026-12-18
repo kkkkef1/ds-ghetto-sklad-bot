@@ -144,7 +144,7 @@ function extraSections(results: FactionResult[]): Record<"airdrop" | "gunshop" |
   return {
     airdrop: block(AIRDROP_TITLE, (r) => r.airdrop.size > 0, (r) => String(r.airdrop.size)),
     gunshop: block(GUNSHOP_TITLE, (r) => r.gunshop.unloads > 0, (r) => (r.gunshop.unloads ? `${r.gunshop.unloads} (${fmtNum(r.gunshop.materials)} мат.)` : "0")),
-    gw: block(GW_TITLE, (r) => r.gw.wins > 0, (r) => (r.gw.wins ? `${r.gw.wins} (${fmtNum(r.gw.graffiti)} граффити, ${fmtNum(r.gw.money)}$)` : "0")),
+    gw: block(GW_TITLE, (r) => r.gw.wins > 0 || r.gw.graffiti > 0, (r) => (r.gw.wins || r.gw.graffiti ? `${r.gw.wins} (${fmtNum(r.gw.graffiti)} граффити, ${fmtNum(r.gw.money)}$)` : "0")),
     robbery: block(ROBBERY_TITLE, (r) => r.robbery.count > 0, (r) => (r.robbery.count ? `${r.robbery.count} (Уникальных грабителей: ${r.robbery.players.size})` : "0")),
     // Один блок: доставки груза (и ящики в них) и уникальные игроки, участвовавшие в обороне.
     train: block(

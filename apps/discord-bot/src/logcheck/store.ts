@@ -288,7 +288,7 @@ export function recordDayStats(dateKey: string, factions: Pick<FactionResult, "c
       ...(f.market.size ? { market: f.market.size } : {}),
       ...(f.airdrop.size ? { airdrop: f.airdrop.size } : {}),
       ...(f.gunshop.unloads ? { gunshop: f.gunshop.unloads, gunshopMats: f.gunshop.materials } : {}),
-      ...(f.gw.wins ? { gw: f.gw.wins, gwGraffiti: f.gw.graffiti, gwMoney: f.gw.money } : {}),
+      ...(f.gw.wins || f.gw.graffiti ? { gw: f.gw.wins, gwGraffiti: f.gw.graffiti, gwMoney: f.gw.money } : {}),
       ...(f.robbery.count ? { robbery: f.robbery.count } : {}),
       ...(f.train.players.size || f.train.deliveries ? { train: { p: f.train.players.size, d: f.train.deliveries, c: f.train.crates } } : {}),
       ...(Object.keys(sup).length ? { sup } : {}),

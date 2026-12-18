@@ -10,7 +10,8 @@
 //   занимает N место и получает M материалов в войне за …   (итог ПВП-войны: автор SYSTEM; место и материалы фракции)
 //   Разгружает N материалов из оружейного магазина   (Ган-шоп: считаем разгрузки и материалы;
 //                                                     «Спас украденную машину…» не берём — это силовики)
-//   Закрашивает N граффити и получает M$ за победу в GRAFFITI WAR   (GW: победа фракции, автор SYSTEM)
+//   Закрашивает N граффити и получает M$ за победу в GRAFFITI WAR   (GW: победа фракции и деньги, автор SYSTEM)
+//   Закрашивает граффити банды X                    (GW: каждая такая строка = одно закрашенное граффити)
 //   Грабит человека.                                 (ограбления: число строк и уникальные игроки)
 //   участвует в захвате черного рынка.         (захват черного рынка, раз в сутки: считаем уникальных участников)
 //   Участвует в обороне поезда с военным грузом.            (оборона поезда: уникальные игроки по ID)
@@ -65,6 +66,8 @@ const HUMMER_MATS_RE = /получает\s+([\d\s]+?)\s+материал/iu;
 const WAR_RESULT_RE = /^занимает\s+(\d+)\s+место\s+и\s+получает\s+([\d\s]+?)\s+материал\S*\s+в\s+войне\s+за\s+(.+?)\s*\.?\s*$/iu;
 // «черного» и «чёрного» — оба написания.
 const GUNSHOP_RE = /^Разгружает\s+([\d\s]+?)\s+материалов\s+из\s+оружейного\s+магазина/iu;
+// Каждая строка «Закрашивает граффити банды The Ballas Gang» — одно закрашенное граффити (счёт граффити идёт по ним).
+const GRAFFITI_RE = /^Закрашивает\s+граффити(?=\s|$)/iu;
 const GW_RE = /^Закрашивает\s+(\d+)\s+граффити\s+и\s+получает\s+([\d\s]+?)\s*\$\s+за\s+победу\s+в\s+GRAFFITI\s+WAR/iu;
 // «Участвует в захвате выпавшего армейского воздушного груза.» — именно участие человека, а не «Получает припасы…» от SYSTEM.
 const AIRDROP_RE = /^Участвует в захвате выпавшего армейского воздушного груза/iu;
@@ -87,7 +90,10 @@ export interface ParsedRow {
   warResult?: { event: string; place: number; materials: number };
   market?: { characterId: string };
   gunshop?: { materials: number };
-  gw?: { graffiti: number; money: number };
+  /** Победа в GW: только деньги; граффити считаются отдельно по строкам «Закрашивает граффити банды …». */
+  gw?: { money: number };
+  /** Одно закрашенное граффити. */
+  graffiti?: true;
   robbery?: { characterId: string };
   airdrop?: { characterId: string };
   trainDefense?: { characterId: string };
@@ -122,7 +128,8 @@ export function parseRow(row: LogRow): ParsedRow {
   const gunshop = text.match(GUNSHOP_RE);
   if (gunshop) return { gunshop: { materials: toInt(gunshop[1]) } };
   const gw = text.match(GW_RE);
-  if (gw) return { gw: { graffiti: toInt(gw[1]), money: toInt(gw[2]) } };
+  if (gw) return { gw: { money: toInt(gw[2]) } };
+  if (GRAFFITI_RE.test(text)) return { graffiti: true };
   if (ROBBERY_RE.test(text)) return { robbery: { characterId: row.characterId || row.character } };
 
   const action = text.match(ACTION_RE);

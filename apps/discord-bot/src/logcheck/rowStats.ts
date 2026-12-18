@@ -33,7 +33,7 @@ export function newFactionResult(code: string, name: string): FactionResult {
 
 /** Добавляет в результат фракции одну строку лога, уже разобранную parseRow. */
 export function applyRow(result: FactionResult, row: LogRow, parsed: ParsedRow, matcher: WordMatcher): void {
-  const { reason, pvp, hummer, market, airdrop, gunshop, gw, robbery, trainDefense, trainLoot, supplyJoin, supplyUnload, warResult } = parsed;
+  const { reason, pvp, hummer, market, airdrop, gunshop, gw, graffiti, robbery, trainDefense, trainLoot, supplyJoin, supplyUnload, warResult } = parsed;
   if (hummer) {
     result.hummers++;
     result.hummerMaterials += hummer.materials;
@@ -48,9 +48,9 @@ export function applyRow(result: FactionResult, row: LogRow, parsed: ParsedRow, 
   }
   if (gw) {
     result.gw.wins++;
-    result.gw.graffiti += gw.graffiti;
     result.gw.money += gw.money;
   }
+  if (graffiti) result.gw.graffiti++;
   if (robbery) {
     result.robbery.count++;
     result.robbery.players.add(robbery.characterId);

@@ -148,7 +148,7 @@ export function summarize(r: LogCheckResult): string {
       const hummers = (f.hummers ? `, хаммеров ${f.hummers}` : "") + (f.market.size ? `, черный рынок ${f.market.size}` : "");
       const extra = [
         f.gunshop.unloads ? `ган-шоп ${f.gunshop.unloads} (${f.gunshop.materials} мат.)` : "",
-        f.gw.wins ? `GW побед ${f.gw.wins}` : "",
+        f.gw.wins || f.gw.graffiti ? `GW побед ${f.gw.wins}, граффити ${f.gw.graffiti}` : "",
         f.robbery.count ? `ограблений ${f.robbery.count}` : "",
         f.train.players.size ? `оборона поезда ${f.train.players.size}` : "",
         f.train.deliveries ? `груз с поезда ${f.train.deliveries} (${f.train.crates} ящ.)` : "",
