@@ -236,6 +236,16 @@ export function cleanupRaw(nowMs: number = Date.now()): number {
   return removed;
 }
 
+/** Даты всех файлов суток, что лежат на диске (по возрастанию). */
+export function listDayKeys(): string[] {
+  const dir = rawDir();
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .map((name) => name.match(/^(\d{4}-\d{2}-\d{2})\.jsonl$/)?.[1])
+    .filter((k): k is string => !!k)
+    .sort();
+}
+
 /** Удаляет файл суток (докачка начнётся с нуля). */
 export function resetDayFile(dateKey: string): void {
   rmSync(dayFile(dateKey), { force: true });

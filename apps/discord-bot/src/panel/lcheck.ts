@@ -8,6 +8,8 @@ import { addDaysToKey, formatDateKey, mskDateKey, parseDateInput, parseTime } fr
 import { parseIds } from "../activity/util.js";
 import { isCreatorOrModerator } from "../captTracker/store.js";
 import { minuteLabel, modeLabel, renderStatus } from "../commands/lcheck.js";
+import { updateAlliances } from "../logcheck/allianceRun.js";
+import { getAllianceSettings, setAllianceChannel } from "../logcheck/allianceStore.js";
 import { kickLive, updateLiveNow } from "../logcheck/live.js";
 import { isLogCheckRunning, summarize } from "../logcheck/runner.js";
 import { shortFactionName } from "../logcheck/report.js";
@@ -51,6 +53,7 @@ function homeScreen(): Screen {
     components: [
       row(btn(`${P}chan`, "Канал и время", ButtonStyle.Primary), btn(`${P}week:0`, "Недельная сводка"), btn(`${P}words:0`, "Слова"), btn(`${P}run:0`, "Проверить сейчас", ButtonStyle.Success), btn(`${P}per:0`, "Активность за период")),
       row(btn(`${P}full`, "Подробный статус"), btn(`${P}mode`, s.mode === "live" ? "Режим: → legacy" : "Режим: → live", ButtonStyle.Secondary), btn(`${P}toggle`, s.enabled ? "⏸ Выключить" : "▶ Включить", s.enabled ? ButtonStyle.Danger : ButtonStyle.Success), btn(`${P}upd`, "🔄 Обновить сейчас", ButtonStyle.Primary, s.mode !== "live"), btn("pn:sk:fact", "Фракции")),
+      row(btn(`${P}al`, "🤝 Союзы")),
     ],
   };
 }
@@ -65,6 +68,22 @@ function chanScreen(): Screen {
       "Канал с другого сервера, где есть бот, — кнопкой «Ввести ID/ссылку».",
     ].join("\n"),
     components: [channelSelectRow(`${P}chanpick`, "Выбрать канал сводок на этом сервере"), row(btn(`${P}ask:chanid`, "Ввести ID/ссылку"), btn(`${P}ask:time`, "Время запуска"), back())],
+  };
+}
+
+function allianceScreen(): Screen {
+  const a = getAllianceSettings();
+  return {
+    content: [
+      "⚙️ **Проверка логов › Союзы фракций**",
+      `Канал с сообщением о союзах: ${a.channelId ? `<#${a.channelId}>` : "не задан"}`,
+      "Одно сообщение, которое бот редактирует раз в час после докачки общего лога — и только если союзы или выбор на поставках изменились. Свои фракции (кнопка «Фракции») помечены ⭐.",
+      "Канал можно выбрать на этом сервере или ввести ID канала на другом сервере, где есть бот.",
+    ].join("\n"),
+    components: [
+      channelSelectRow(`${P}alpick`, "Выбрать канал союзов на этом сервере"),
+      row(btn(`${P}ask:alid`, "Ввести ID/ссылку"), btn(`${P}alrun`, "🔄 Обновить сообщение", ButtonStyle.Primary, !a.channelId), back()),
+    ],
   };
 }
 
@@ -245,6 +264,12 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
     setChannel(res.guildId, res.id);
     return show(interaction, withNote(chanScreen(), `✅ Сводки по логам теперь приходят в <#${res.id}> (сервер «${res.guildName}»).`));
   }
+  if (action === "alpick" && interaction.isChannelSelectMenu()) {
+    const res = await checkTextChannel(interaction.client, interaction.values[0]);
+    if (!res.ok) return fail(interaction, res.text);
+    setAllianceChannel(res.guildId, res.id);
+    return show(interaction, withNote(allianceScreen(), `✅ Сообщение о союзах будет в <#${res.id}> (сервер «${res.guildName}»). Появится при следующем обновлении или по кнопке «Обновить сообщение».`));
+  }
   if (interaction.isStringSelectMenu()) {
     const v = interaction.values[0];
     if (action === "wrm") return show(interaction, withNote(wordsScreen(0), removeWord(v.toUpperCase()) ? `✅ Слово ${v} убрано.` : "Такого слова уже нет."));
@@ -277,6 +302,18 @@ async function handle(interaction: PanelInteraction, args: string[]): Promise<vo
     }
     case "chan":
       return show(interaction, chanScreen());
+    case "al":
+      return show(interaction, allianceScreen());
+    case "alrun": {
+      // Читает уже докачанные файлы общего лога (на сайт не ходит) и принудительно обновляет сообщение.
+      const i = interaction as ButtonInteraction;
+      await i.deferReply({ ephemeral: true });
+      const now = Date.now();
+      const res = await updateAlliances(i.client, [addDaysToKey(mskDateKey(now), -1), mskDateKey(now)], { force: true });
+      const text =
+        res.status === "error" ? `❌ ${res.error}` : res.status === "no-channel" ? "Канал союзов не задан." : res.status === "busy" ? "Обновление уже идёт, подождите." : `✅ Сообщение о союзах ${res.status === "created" ? "создано" : "обновлено"} (новых событий в логах: ${res.newEvents}).`;
+      return void (await i.editReply({ content: text.slice(0, 1990) }).catch(() => undefined));
+    }
     case "week":
       return show(interaction, weekScreen(a1 === "1"));
     case "wtoggle": {
@@ -312,6 +349,8 @@ async function handleAsk(i: ButtonInteraction, kind: string, arg: string): Promi
   switch (kind) {
     case "chanid":
       return void (await i.showModal(buildModal(`${P}m:chanid`, "Канал сводок по ID", [{ id: "value", label: "ID канала или ссылка на него", placeholder: "можно с другого сервера, где есть бот", required: true }])));
+    case "alid":
+      return void (await i.showModal(buildModal(`${P}m:alid`, "Канал союзов по ID", [{ id: "value", label: "ID канала или ссылка на него", placeholder: "можно с другого сервера, где есть бот", required: true, maxLength: 200 }])));
     case "time":
       return void (await i.showModal(buildModal(`${P}m:time`, "Время запуска (МСК)", [{ id: "t", label: "Во сколько запускать (чч:мм)", value: minuteLabel(getSettings().startMinute), required: true, maxLength: 5 }])));
     case "wadd":
@@ -357,6 +396,14 @@ async function handleModal(i: ModalSubmitInteraction, kind: string, arg: string)
       if (!res.ok) return void (await fail(i, res.text));
       setChannel(res.guildId, res.id);
       return show(i, withNote(chanScreen(), `✅ Сводки по логам теперь приходят в <#${res.id}> (сервер «${res.guildName}»).`));
+    }
+    case "alid": {
+      const id = parseIds(get("value")).at(-1);
+      if (!id) return void (await fail(i, "Не нашёл ID канала. Вставьте число или ссылку вида discord.com/channels/…/…"));
+      const res = await checkTextChannel(i.client, id);
+      if (!res.ok) return void (await fail(i, res.text));
+      setAllianceChannel(res.guildId, res.id);
+      return show(i, withNote(allianceScreen(), `✅ Сообщение о союзах будет в <#${res.id}> (сервер «${res.guildName}»). Появится при следующем обновлении или по кнопке «Обновить сообщение».`));
     }
     case "time": {
       const t = parseTime(get("t"));

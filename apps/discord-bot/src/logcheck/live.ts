@@ -16,6 +16,7 @@ import { ownerId } from "../warehouse/scheduler.js";
 import { SiteSession } from "../warehouse/siteSession.js";
 import { withSiteLock } from "../warehouse/siteLock.js";
 import { getSettings as getWarehouseSettings } from "../warehouse/store.js";
+import { updateAlliances } from "./allianceRun.js";
 import { buildDayFromFile } from "./dayBuild.js";
 import { cleanupRaw, resetDayFile, syncDay, SyncGapError, type SyncResult } from "./rawlog.js";
 import { buildSummary, formatMskHm, type SummaryView } from "./report.js";
@@ -140,6 +141,10 @@ async function runLive(client: Client, io: ClientIO, now: number, opts: { forceT
       });
     }
   }
+  // Союзы фракций: из свежедокачанного общего лога. Сбой здесь не должен ломать сводку, поэтому ошибка только в журнал.
+  const al = await updateAlliances(client, days);
+  if (al.status === "error") console.error(`[alliances] Не удалось обновить сообщение о союзах: ${al.error}`);
+  else if (al.status === "created" || al.status === "updated") console.log(`[alliances] Сообщение о союзах ${al.status === "created" ? "создано" : "обновлено"} (новых событий: ${al.newEvents}).`);
   const removed = cleanupRaw(now);
   if (removed) console.log(`[logcheck/live] Удалено файлов старше срока хранения: ${removed}.`);
   return reports;
