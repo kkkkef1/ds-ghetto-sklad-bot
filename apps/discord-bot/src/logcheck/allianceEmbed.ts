@@ -9,7 +9,7 @@ import { EmbedBuilder } from "discord.js";
 import type { AllianceState } from "./alliances.js";
 
 const MAX_CHANGES = 8;
-const FIELD_LIMIT = 1024;
+const DESCRIPTION_LIMIT = 4096;
 const COLOR = 0x2b87d1;
 const MSK_MS = 3 * 3_600_000;
 
@@ -24,21 +24,6 @@ function fmtMsk(t: number, withYear: boolean): string {
 
 const sec = (t: number): number => Math.floor(t / 1000);
 
-/** Склеивает строки в значение поля, не превышая лимит Discord (последняя строка заменяется на «…»). */
-function fit(lines: string[]): string {
-  const out: string[] = [];
-  let len = 0;
-  for (const line of lines) {
-    if (len + line.length + 1 > FIELD_LIMIT - 4) {
-      out.push("…");
-      break;
-    }
-    out.push(line);
-    len += line.length + 1;
-  }
-  return out.join("\n") || "—";
-}
-
 export interface EmbedOptions {
   /** Названия своих фракций (с ⭐). */
   own: ReadonlySet<string>;
@@ -49,23 +34,24 @@ export interface EmbedOptions {
 export function buildAllianceEmbed(state: AllianceState, opts: EmbedOptions): EmbedBuilder {
   const star = (name: string): string => (opts.own.has(name) ? `⭐ ${name}` : name);
 
-  const allianceLines = state.alliances.map((a) => `**${star(a.a)} ⇄ ${star(a.b)}**\n└ с <t:${sec(a.since)}:d> (<t:${sec(a.since)}:R>)`);
+  // Шрифт в embed не настраивается, но заголовки markdown («##», «###») в описании рисуются крупнее обычного текста.
+  // Поэтому всё содержимое лежит в описании, а не в полях (у полей заголовки не поддерживаются).
+  const allianceLines = state.alliances.map((a) => `### ${star(a.a)} ⇄ ${star(a.b)}\nс <t:${sec(a.since)}:d> (<t:${sec(a.since)}:R>)`);
 
   // Выбор на поставках: взаимные пары — одной строкой, односторонние — с пояснением.
   const choice = new Map(state.supply.map((s) => [s.f, s.to]));
-  const supplyLines: string[] = [];
   const mutual: string[] = [];
   const oneWay: string[] = [];
   for (const [f, to] of choice) {
     const back = choice.get(to);
     if (back === f) {
-      if (f < to) mutual.push(`✅ ${star(f)} ⇄ ${star(to)} — взаимно`);
+      if (f < to) mutual.push(`### ✅ ${star(f)} ⇄ ${star(to)}\nвзаимный выбор`);
     } else {
       const why = back ? `ответный выбор ${to}: ${back}` : "ответного выбора нет";
-      oneWay.push(`⚠️ ${star(f)} → ${star(to)} · ${why}`);
+      oneWay.push(`### ⚠️ ${star(f)} → ${star(to)}\n${why}`);
     }
   }
-  supplyLines.push(...mutual.sort(), ...oneWay.sort());
+  const supplyLines = [...mutual.sort(), ...oneWay.sort()];
 
   const inAlliance = new Set(state.alliances.flatMap((a) => [a.a, a.b]));
   const everyone = [...new Set([...opts.known, ...state.seen])];
@@ -76,22 +62,33 @@ export function buildAllianceEmbed(state: AllianceState, opts: EmbedOptions): Em
     .reverse()
     .map((c) => {
       const when = fmtMsk(c.t, false);
-      if (c.k === "on") return `🟢 ${when} · ${star(c.a)} ⇄ ${star(c.b)} — союз заключён`;
+      if (c.k === "on") return `🟢 **${when}** · ${star(c.a)} и ${star(c.b)} — союз заключён`;
       const who = c.by === "admin" ? "администрация" : c.by ? `инициатор: ${c.by}` : "";
-      return `🔴 ${when} · ${star(c.a)} ✖ ${star(c.b)} — союз разорван${who ? ` (${who})` : ""}`;
+      return `🔴 **${when}** · ${star(c.a)} и ${star(c.b)} — союз разорван${who ? ` (${who})` : ""}`;
     });
 
-  const embed = new EmbedBuilder()
+  const sections = (changes: string[]): string =>
+    [
+      "## Действующие союзы",
+      allianceLines.length ? allianceLines.join("\n") : "Сейчас союзов нет.",
+      "## Союзники на поставках",
+      supplyLines.length ? supplyLines.join("\n") : "Никто не выбрал союзника на поставках.",
+      "## Без союзов",
+      `### ${alone.map(star).join(" · ") || "—"}`,
+      "## Последние изменения",
+      changes.length ? changes.join("\n") : "Пока нет.",
+    ].join("\n");
+
+  // Лимит описания embed — 4096 символов: при переполнении убираем самые старые изменения.
+  let keep = changeLines.length;
+  let description = sections(changeLines);
+  while (description.length > DESCRIPTION_LIMIT && keep > 0) description = sections(changeLines.slice(0, --keep));
+
+  return new EmbedBuilder()
     .setTitle("🤝 Союзы фракций")
     .setColor(COLOR)
-    .addFields(
-      { name: "Действующие союзы", value: fit(allianceLines.length ? allianceLines : ["Сейчас союзов нет."]) },
-      { name: "Союзники на поставках", value: fit(supplyLines.length ? supplyLines : ["Никто не выбрал союзника на поставках."]) },
-      { name: "Без союзов", value: fit([alone.map(star).join(" · ") || "—"]) },
-      { name: "Последние изменения", value: fit(changeLines.length ? changeLines : ["Пока нет."]) }
-    )
+    .setDescription(description.slice(0, DESCRIPTION_LIMIT))
     .setFooter({ text: state.lastT ? `Последнее изменение: ${fmtMsk(state.lastT, true)} МСК` : "Событий о союзах пока нет" });
-  return embed;
 }
 
 /** Отпечаток сообщения: если не изменился, сообщение не трогаем. */
