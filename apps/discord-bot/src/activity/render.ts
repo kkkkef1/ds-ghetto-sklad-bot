@@ -239,7 +239,7 @@ export function renderReportPages(occ: Occurrence, seniorRoleId: string | null, 
             ...reportHeader(occ),
             "",
             occ.kind === "meeting"
-              ? "Список пуст: среди админов нет носителей роли собрания, и никто не отметился «Буду»."
+              ? "Список пуст: никто не нажал «Буду»."
               : "Список админов пуст — проверьте роли админов в настройках сервера."
           ),
         components: [],

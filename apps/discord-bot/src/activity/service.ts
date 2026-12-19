@@ -224,9 +224,9 @@ async function sendReminder(occ: Occurrence): Promise<void> {
 }
 
 /**
- * Составляет список админов для проверки присутствия: носители админских ролей + все, кто отмечался.
- * Для собраний список уже: только админы, у которых есть роль этого собрания (та, что пингует анонс),
- * плюс все, кто отметился. Основные МП — по-прежнему все админы.
+ * Составляет список для проверки присутствия старшим.
+ * Собрание: только те, кто нажал «Буду» (без отметки и «Не буду» в список не попадают).
+ * Основные МП — по-прежнему все админы плюс все, кто отмечался.
  */
 async function ensureSnapshot(occ: Occurrence): Promise<void> {
   if (occ.adminIds) return;
@@ -241,13 +241,16 @@ async function ensureSnapshot(occ: Occurrence): Promise<void> {
     console.error(`[activity] Не удалось загрузить участников сервера ${occ.guildId}:`, err);
   }
 
-  const ids = new Set<string>(Object.keys(occ.marks));
-  const meetingRoleId = occ.kind === "meeting" ? occ.pingRoleId : null;
-  for (const member of guild.members.cache.values()) {
-    if (member.user.bot) continue;
-    if (!settings.adminRoleIds.some((roleId) => member.roles.cache.has(roleId))) continue;
-    if (meetingRoleId && !member.roles.cache.has(meetingRoleId)) continue;
-    ids.add(member.id);
+  const ids = new Set<string>();
+  if (occ.kind === "meeting") {
+    for (const [id, mark] of Object.entries(occ.marks)) if (mark.status === "yes") ids.add(id);
+  } else {
+    for (const id of Object.keys(occ.marks)) ids.add(id);
+    for (const member of guild.members.cache.values()) {
+      if (member.user.bot) continue;
+      if (!settings.adminRoleIds.some((roleId) => member.roles.cache.has(roleId))) continue;
+      ids.add(member.id);
+    }
   }
   for (const id of ids) {
     const member = guild.members.cache.get(id);
